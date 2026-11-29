@@ -1,0 +1,47 @@
+# Generado al arrancar desde este template (envsubst): ${BACKEND_UPSTREAM}
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Fotos para analizar (el frontend las achica antes; el backend valida 8 MB)
+    client_max_body_size 12m;
+    server_tokens off;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok";
+    }
+
+    # API bajo el mismo origen
+    location /api/ {
+        proxy_pass http://${BACKEND_UPSTREAM};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # El análisis de foto con OpenAI puede tardar
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+
+    # Archivos con hash en el nombre: cache largo
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # SPA: cualquier ruta del frontend (/libros/12, /estantes/3) sirve index.html
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ /index.html;
+    }
+}

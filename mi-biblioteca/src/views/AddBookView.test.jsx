@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Provider } from "react-redux";
+import { MemoryRouter } from "react-router-dom";
+import { configureStore } from "@reduxjs/toolkit";
+import { ThemeProvider } from "@mui/material";
+import { api } from "../api/api";
+import { theme } from "../theme";
+import AppRoutes from "../routes";
+
+// ── Backend falso ────────────────────────────────────────────────────────────
+
+const BIBLIOTECAS = [{
+  idBiblioteca: 1, nombre: "Ramiro #1", orden: 1, cantidadLibros: 0,
+  estantes: [1, 2, 3].map((n) => ({ idUbicacion: 110 + n, estante: n, cantidadLibros: 0 })),
+}];
+const CATALOGOS = {
+  "/api/autores": [{ idAutor: 1, nombre: "Gabriel García Márquez", pais: "Colombia", sexo: "M" }],
+  "/api/editoriales": [
+    { idEditorial: 7, nombre: "Editorial Sudamericana", pais: "Argentina" },
+    { idEditorial: 8, nombre: "Sudamericana Juvenil", pais: "Argentina" },
+  ],
+  "/api/generos": [{ idGenero: 5, descripcion: "Novela" }],
+  "/api/paises": [{ idPais: 1, nombre: "Argentina" }, { idPais: 2, nombre: "Colombia" }],
+  "/api/bibliotecas": BIBLIOTECAS,
+  "/api/libros": [],
+  "/api/config": { analisisFotoDisponible: true, fotoMaxBytes: 8388608 },
+};
+const BORRADOR = {
+  titulo: "Cien anios de soledad", paginas: 471,
+  autores: [
+    { nombreDetectado: "GABRIEL GARCIA MARQUEZ", exacta: true, candidatos: [{ id: 1, nombre: "Gabriel García Márquez" }] },
+    { nombreDetectado: "Ana Coautora", exacta: false, candidatos: [] },
+  ],
+  editoriales: [{ nombreDetectado: "Sudamericana", exacta: false, candidatos: [{ id: 7, nombre: "Editorial Sudamericana" }, { id: 8, nombre: "Sudamericana Juvenil" }] }],
+  generosSugeridos: [{ nombreDetectado: "Novela", exacta: true, candidatos: [{ id: 5, nombre: "Novela" }] }],
+  advertencias: [],
+};
+
+let posts;
+let respuestaGuardado;
+let respuestaAnalisis;
+
+function json(status, body) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+beforeEach(() => {
+  posts = [];
+  respuestaGuardado = () => json(201, { idLibro: 99, titulo: "Cien años de soledad", autores: [], editoriales: [], generos: [], ubicacion: { idUbicacion: 112, estante: 2, idBiblioteca: 1, biblioteca: "Ramiro #1" } });
+  respuestaAnalisis = () => json(200, BORRADOR);
+  sessionStorage.clear();
+  localStorage.clear();
+  globalThis.URL.createObjectURL = vi.fn(() => "blob:foto");
+  globalThis.URL.revokeObjectURL = vi.fn();
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path in CATALOGOS) return json(200, CATALOGOS[path]);
+    if (req.method === "POST" && path === "/api/libros/analisis-foto") return respuestaAnalisis();
+    if (req.method === "POST" && path === "/api/libros") {
+      posts.push(await req.json());
+      return respuestaGuardado();
+    }
+    return json(404, { status: 404, code: "NO_ENCONTRADO", message: "No encontrado" });
+  });
+  window.scrollTo = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+function renderApp(path = "/agregar") {
+  const store = configureStore({ reducer: { [api.reducerPath]: api.reducer }, middleware: (g) => g().concat(api.middleware) });
+  return render(
+    <Provider store={store}>
+      <ThemeProvider theme={theme}>
+        <MemoryRouter initialEntries={[path]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </ThemeProvider>
+    </Provider>,
+  );
+}
+
+const foto = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "tapa.jpg", { type: "image/jpeg" });
+
+async function elegirUbicacion(user) {
+  await user.click(screen.getByRole("radio", { name: /Ramiro #1/ }));
+  await user.click(screen.getByRole("radio", { name: /Estante 2/ }));
+}
+
+describe("Alta desde foto", () => {
+  it("analizar no guarda; se corrige, se resuelve lo ambiguo y se guarda una sola vez con los valores corregidos", async () => {
+    const user = userEvent.setup();
+    renderApp();
+
+    const elegir = await screen.findByRole("button", { name: "Elegir una imagen" });
+    await waitFor(() => expect(elegir).toBeEnabled());
+    await user.upload(screen.getByTestId("input-galeria"), foto());
+    expect(screen.getByRole("img", { name: /Vista previa/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Analizar foto" }));
+    await screen.findByText("Revisá lo que leímos de la foto");
+    expect(posts).toHaveLength(0); // analizar no crea nada
+
+    // Precargado y editable
+    const titulo = screen.getByLabelText(/Título/);
+    expect(titulo).toHaveValue("Cien anios de soledad");
+    await user.clear(titulo);
+    await user.type(titulo, "Cien años de soledad");
+    expect(screen.getByLabelText(/Páginas/)).toHaveValue("471");
+
+    // Guardar sin resolver: errores por campo, nada enviado
+    await user.click(screen.getByRole("button", { name: "Guardar libro" }));
+    const resumen = await screen.findByRole("alert");
+    expect(within(resumen).getByText(/Revisá estos datos/)).toBeInTheDocument();
+    expect(screen.getByText("Elegí el sexo de «Ana Coautora»")).toBeInTheDocument();
+    expect(screen.getAllByText(/Elegí cuál es «Sudamericana»/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Elegí en qué biblioteca y estante va el libro").length).toBeGreaterThan(0);
+    expect(posts).toHaveLength(0);
+
+    // Resolver editorial ambigua, completar autora nueva, género sugerido y ubicación
+    await user.click(screen.getByRole("radio", { name: /Sudamericana Juvenil/ }));
+    await user.click(screen.getByRole("radio", { name: "Femenino" }));
+    await user.type(screen.getByRole("combobox", { name: "País" }), "Uruguay");
+    await user.click(screen.getByRole("button", { name: "Novela" }));
+    await elegirUbicacion(user);
+
+    // Doble toque en Guardar: un solo POST
+    const guardar = screen.getByRole("button", { name: "Guardar libro" });
+    await user.dblClick(guardar);
+    await waitFor(() => expect(posts).toHaveLength(1));
+
+    expect(posts[0]).toEqual({
+      titulo: "Cien años de soledad",
+      paginas: 471,
+      ubicacionId: 112,
+      autores: [{ idAutor: 1 }, { nombre: "Ana Coautora", sexo: "F", paisNombre: "Uruguay" }],
+      editoriales: [{ idEditorial: 8 }],
+      generos: [{ idGenero: 5 }],
+      clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+  });
+
+  it("si OpenAI falla se muestra cómo seguir y la carga manual funciona", async () => {
+    respuestaAnalisis = () => json(503, { status: 503, code: "IA_SIN_CONEXION", message: "El servidor no pudo conectarse con OpenAI." });
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await user.upload(screen.getByTestId("input-galeria"), foto());
+    await user.click(screen.getByRole("button", { name: "Analizar foto" }));
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("El servidor no pudo conectarse con OpenAI.");
+    await user.click(within(alerta).getByRole("button", { name: "Cargar manualmente" }));
+    expect(await screen.findByLabelText(/Título/)).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Ver la foto" })).toBeInTheDocument(); // la foto queda como referencia
+    expect(posts).toHaveLength(0);
+  });
+
+  it("sin clave configurada, la foto se deshabilita y se explica", async () => {
+    CATALOGOS["/api/config"] = { analisisFotoDisponible: false, fotoMaxBytes: 1 };
+    try {
+      renderApp();
+      expect(await screen.findByText(/no está configurada en el servidor/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Sacar foto" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /Cargar manualmente/ })).toBeEnabled();
+    } finally {
+      CATALOGOS["/api/config"] = { analisisFotoDisponible: true, fotoMaxBytes: 8388608 };
+    }
+  });
+});
+
+describe("Alta manual", () => {
+  it("si falla el guardado se conserva lo escrito y se puede reintentar con la misma clave", async () => {
+    respuestaGuardado = () => json(500, { status: 500, code: "ERROR_INTERNO", message: "Ocurrió un error inesperado en el servidor." });
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(await screen.findByRole("button", { name: /Cargar manualmente/ }));
+
+    await user.type(await screen.findByLabelText(/Título/), "Rayuela");
+    const autores = screen.getByRole("combobox", { name: "Autores" });
+    await user.type(autores, "Gabriel");
+    await user.click(await screen.findByRole("option", { name: /Gabriel García Márquez/ }));
+    const eds = screen.getByRole("combobox", { name: "Editoriales" });
+    await user.type(eds, "Editorial Sudamericana{Enter}");
+    await user.type(screen.getByLabelText(/Páginas/), "600");
+    await user.type(screen.getByRole("combobox", { name: "Géneros" }), "Novela{Enter}");
+    await elegirUbicacion(user);
+
+    await user.click(screen.getByRole("button", { name: "Guardar libro" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("Ocurrió un error inesperado en el servidor.");
+    expect(alerta).toHaveTextContent("Tus datos siguen acá");
+    expect(screen.getByLabelText(/Título/)).toHaveValue("Rayuela");
+
+    respuestaGuardado = () => json(201, { idLibro: 5, titulo: "Rayuela", autores: [], editoriales: [], generos: [], ubicacion: { idUbicacion: 112, estante: 2, idBiblioteca: 1, biblioteca: "Ramiro #1" } });
+    await user.click(screen.getByRole("button", { name: "Guardar libro" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    // Texto escrito que coincide con uno existente se manda por ID, no se duplica
+    expect(posts[1].editoriales).toEqual([{ idEditorial: 7 }]);
+    expect(posts[1].generos).toEqual([{ idGenero: 5 }]);
+    expect(posts[1].clientRequestId).toBe(posts[0].clientRequestId);
+  });
+});
