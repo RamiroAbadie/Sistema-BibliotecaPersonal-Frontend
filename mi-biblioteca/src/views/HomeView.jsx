@@ -13,16 +13,18 @@ import { toApiError } from "../api/errors";
 import BookListItem from "../components/BookListItem";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { compareText, matchesQuery, plural } from "../domain/text";
+import { autoresTexto } from "../domain/bookForm";
 
 const PAGE = 40;
 const ORDENES = {
   titulo: { label: "Título (A–Z)", fn: (a, b) => compareText(a.titulo, b.titulo) },
-  autor: { label: "Autor (A–Z)", fn: (a, b) => compareText(a.autores[0]?.nombre, b.autores[0]?.nombre) || compareText(a.titulo, b.titulo) },
+  // Los libros sin autor van al final
+  autor: { label: "Autor (A–Z)", fn: (a, b) => (!a.autores.length - !b.autores.length) || compareText(a.autores[0]?.nombre, b.autores[0]?.nombre) || compareText(a.titulo, b.titulo) },
   recientes: { label: "Agregados recientemente", fn: (a, b) => b.idLibro - a.idLibro },
 };
 
 function searchableText(l) {
-  return [l.titulo, ...l.autores.map((a) => a.nombre), ...l.editoriales.map((e) => e.nombre), ...l.generos.map((g) => g.descripcion)].join(" ");
+  return [l.titulo, autoresTexto(l), ...l.editoriales.map((e) => e.nombre), ...l.generos.map((g) => g.descripcion)].join(" ");
 }
 
 export default function HomeView() {

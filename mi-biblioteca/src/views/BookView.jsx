@@ -18,6 +18,7 @@ import MoveBookDialog from "../components/MoveBookDialog";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { shelfPosition } from "../domain/location";
 import { spineColor } from "../domain/spines";
+import { autoresTexto } from "../domain/bookForm";
 import { compareText, plural } from "../domain/text";
 
 export default function BookView() {
@@ -75,8 +76,8 @@ export default function BookView() {
         <Box aria-hidden sx={{ width: 10, borderRadius: 1, bgcolor: spineColor(libro.titulo), flexShrink: 0 }} />
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h1" sx={{ wordBreak: "break-word" }}>{libro.titulo}</Typography>
-          <Typography variant="h3" component="p" color="text.secondary" sx={{ fontWeight: 400, mt: 0.75 }}>
-            {libro.autores.map((a) => a.nombre).join(", ")}
+          <Typography variant="h3" component="p" color="text.secondary" sx={{ fontWeight: 400, mt: 0.75, fontStyle: libro.autores.length ? "normal" : "italic" }}>
+            {autoresTexto(libro)}
           </Typography>
         </Box>
       </Box>

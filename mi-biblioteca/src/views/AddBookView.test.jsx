@@ -138,6 +138,7 @@ describe("Alta desde foto", () => {
       paginas: 471,
       ubicacionId: 112,
       autores: [{ idAutor: 1 }, { nombre: "Ana Coautora", sexo: "F", paisNombre: "Uruguay" }],
+      sinAutor: false,
       editoriales: [{ idEditorial: 8 }],
       generos: [{ idGenero: 5 }],
       clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -160,6 +161,47 @@ describe("Alta desde foto", () => {
     expect(screen.getByRole("radio", { name: "Femenino" })).toBeChecked();
     const paises = screen.getAllByRole("combobox", { name: "País" });
     expect(paises.map((p) => p.value)).toEqual(["Chile", "Argentina"]);
+  });
+
+  it("libro sin autor reconocido por la IA: queda marcado y se guarda sin autores", async () => {
+    respuestaAnalisis = () => json(200, {
+      ...BORRADOR,
+      titulo: "Constitución de la Nación Argentina",
+      autores: [],
+      sinAutor: true,
+      editoriales: [{ nombreDetectado: "Editorial Sudamericana", exacta: true, candidatos: [{ id: 7, nombre: "Editorial Sudamericana" }] }],
+    });
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await user.upload(screen.getByTestId("input-galeria"), foto());
+    await user.click(screen.getByRole("button", { name: "Analizar foto" }));
+    await screen.findByText("Revisá lo que leímos de la foto");
+
+    const sinAutor = screen.getByRole("checkbox", { name: /Sin autor/ });
+    expect(sinAutor).toBeChecked();
+    expect(screen.getByText("La IA lo identificó como un libro sin autor: revisalo.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Autores" })).toBeDisabled();
+
+    await elegirUbicacion(user);
+    await user.click(screen.getByRole("button", { name: "Guardar libro" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ titulo: "Constitución de la Nación Argentina", autores: [], sinAutor: true });
+  });
+
+  it("si la IA no encontró autores no marca «Sin autor»: hay que decidirlo", async () => {
+    respuestaAnalisis = () => json(200, { ...BORRADOR, autores: [], sinAutor: false });
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await user.upload(screen.getByTestId("input-galeria"), foto());
+    await user.click(screen.getByRole("button", { name: "Analizar foto" }));
+    await screen.findByText("Revisá lo que leímos de la foto");
+
+    expect(screen.getByRole("checkbox", { name: /Sin autor/ })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Guardar libro" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Agregá al menos un autor o marcá el libro como sin autor");
+    expect(posts).toHaveLength(0);
   });
 
   it("si OpenAI falla se muestra cómo seguir y la carga manual funciona", async () => {

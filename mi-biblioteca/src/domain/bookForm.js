@@ -24,7 +24,7 @@ export const ENTITIES = {
   autores: {
     idKey: "idAutor", nameKey: "nombre", detailKey: "pais",
     needsSexo: true, needsPais: true,
-    label: "Autores", singular: "autor", article: "el autor", empty: "Agregá al menos un autor",
+    label: "Autores", singular: "autor", article: "el autor", empty: "Agregá al menos un autor o marcá el libro como sin autor",
     nameRequired: "Ingresá el nombre del autor",
   },
   editoriales: {
@@ -81,10 +81,22 @@ export function fromTypedText(entity, text, catalog) {
   return matches.length === 1 ? existing(entity, matches[0]) : created(text);
 }
 
+// Mismos textos que AutoresOSinAutor del backend.
+export const AUTORES_Y_SIN_AUTOR = "Marcaste el libro como sin autor: quitá los autores o desmarcá la opción";
+
+/** Texto para mostrar los autores de un libro de la API (los sin autor dicen «Sin autor»). */
+export function autoresTexto(libro) {
+  return libro.autores?.length ? libro.autores.map((a) => a.nombre).join(", ") : "Sin autor";
+}
+
 // ── Estados iniciales ────────────────────────────────────────────────────────
 
+/**
+ * sinAutor: libro sin autor personal (anónimo, institucional u obra colectiva).
+ * Es una decisión explícita: una lista de autores vacía sin esta marca es un error.
+ */
 export function emptyForm() {
-  return { titulo: "", paginas: "", ubicacionId: null, autores: [], editoriales: [], generos: [] };
+  return { titulo: "", paginas: "", ubicacionId: null, autores: [], sinAutor: false, editoriales: [], generos: [] };
 }
 
 export function fromLibro(libro) {
@@ -93,6 +105,7 @@ export function fromLibro(libro) {
     paginas: libro.paginas != null ? String(libro.paginas) : "",
     ubicacionId: libro.ubicacion?.idUbicacion ?? null,
     autores: (libro.autores ?? []).map((a) => existing("autores", a)),
+    sinAutor: !(libro.autores ?? []).length,
     editoriales: (libro.editoriales ?? []).map((e) => existing("editoriales", e)),
     generos: (libro.generos ?? []).map((g) => existing("generos", g)),
   };
@@ -102,6 +115,8 @@ export function fromLibro(libro) {
  * Convierte el borrador de /api/libros/analisis-foto en el estado del
  * formulario. Nunca elige la ubicación. Autores y editoriales nuevos llegan
  * con el sexo y el país que encontró la IA, para revisar.
+ * sinAutor solo se marca si la IA reconoció una obra sin autor; si no encontró
+ * al autor, la lista queda vacía y sin marcar (la persona tiene que decidir).
  */
 export function fromDraft(draft, catalogs) {
   const convert = (entity, coincidencias) =>
@@ -134,12 +149,14 @@ export function fromDraft(draft, catalogs) {
       ...emptyForm(),
       titulo: draft.titulo ?? "",
       paginas: draft.paginas != null ? String(draft.paginas) : "",
-      autores: convert("autores", draft.autores),
+      autores: draft.sinAutor ? [] : convert("autores", draft.autores),
+      sinAutor: Boolean(draft.sinAutor),
       editoriales: convert("editoriales", draft.editoriales),
       generos: convert("generos", draft.generosSugeridos),
     },
     detectados: {
       titulo: Boolean(draft.titulo),
+      sinAutor: Boolean(draft.sinAutor),
       // "foto" (impresa) | "internet" (buscada, puede variar según la edición) | null
       paginas: draft.paginas == null ? null : draft.paginasFuente === "INTERNET" ? "internet" : "foto",
     },
@@ -177,6 +194,10 @@ export function validate(form) {
   for (const entity of ENTITY_NAMES) {
     const cfg = ENTITIES[entity];
     const items = form[entity];
+    if (entity === "autores" && form.sinAutor) {
+      if (items.length) errors[entity] = AUTORES_Y_SIN_AUTOR;
+      continue;
+    }
     if (!items.length) errors[entity] = cfg.empty;
     else if (items.length > MAX_RELACIONES) errors[entity] = `Hasta ${MAX_RELACIONES} ${cfg.label.toLowerCase()} por libro`;
 
@@ -218,6 +239,7 @@ export function toPayload(form, clientRequestId) {
     paginas: Number(String(form.paginas).trim()),
     ubicacionId: form.ubicacionId,
     autores: relation("autores"),
+    sinAutor: Boolean(form.sinAutor),
     generos: relation("generos"),
     editoriales: relation("editoriales"),
     ...(clientRequestId ? { clientRequestId } : {}),
@@ -240,5 +262,5 @@ export function errorsFor(errors, entity) {
 
 export function isDirty(form) {
   return Boolean(form.titulo.trim() || String(form.paginas).trim() || form.ubicacionId != null
-    || form.autores.length || form.editoriales.length || form.generos.length);
+    || form.autores.length || form.sinAutor || form.editoriales.length || form.generos.length);
 }

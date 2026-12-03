@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { created, emptyForm, existing, fromDraft, fromLibro, fromTypedText, resolveItem, toPayload, validate } from "./bookForm";
+import {
+  autoresTexto, created, emptyForm, existing, fromDraft, fromLibro, fromTypedText, isDirty, resolveItem, toPayload, validate,
+} from "./bookForm";
 import { matchesQuery, normalize } from "./text";
 import { newId } from "./ids";
 
@@ -20,10 +22,20 @@ describe("validate: mismas reglas y claves que LibroRequest", () => {
       titulo: "Ingresá el título",
       paginas: "Ingresá la cantidad de páginas",
       ubicacionId: "Elegí en qué biblioteca y estante va el libro",
-      autores: "Agregá al menos un autor",
+      autores: "Agregá al menos un autor o marcá el libro como sin autor",
       editoriales: "Agregá al menos una editorial",
       generos: "Agregá al menos un género",
     });
+  });
+
+  it("sin autor: sin autores es válido; con autores es un error (mismo texto que el backend)", () => {
+    const base = { ...emptyForm(), titulo: "Constitución", paginas: "120", ubicacionId: 1 };
+    expect(validate({ ...base, sinAutor: true }).autores).toBeUndefined();
+    expect(validate({ ...base, sinAutor: true, autores: [existing("autores", catalogs.autores[0])] }).autores)
+      .toBe("Marcaste el libro como sin autor: quitá los autores o desmarcá la opción");
+    expect(toPayload({ ...base, sinAutor: true })).toMatchObject({ autores: [], sinAutor: true });
+    expect(toPayload({ ...base, autores: [existing("autores", catalogs.autores[0])] }).sinAutor).toBe(false);
+    expect(isDirty({ ...emptyForm(), sinAutor: true })).toBe(true);
   });
 
   it("páginas: entero entre 1 y 20000", () => {
@@ -65,6 +77,7 @@ describe("toPayload", () => {
     expect(toPayload(form, "abc")).toEqual({
       titulo: "Rayuela", paginas: 600, ubicacionId: 111,
       autores: [{ idAutor: 1 }, { nombre: "Julio", sexo: "M", paisNombre: "Bélgica" }],
+      sinAutor: false,
       editoriales: [{ nombre: "Ed", paisId: 1 }],
       generos: [{ idGenero: 5 }, { descripcion: "Experimental" }],
       clientRequestId: "abc",
@@ -80,6 +93,14 @@ describe("relaciones por ID estable", () => {
     });
     expect(form.autores[0]).toMatchObject({ kind: "existente", id: 3 });
     expect(toPayload(form).autores).toEqual([{ idAutor: 3 }]);
+  });
+
+  it("un libro sin autores se edita como sin autor y se muestra «Sin autor»", () => {
+    const libro = { titulo: "Robin Hood", paginas: 1, ubicacion: { idUbicacion: 9 }, autores: [], sinAutor: true, editoriales: [], generos: [] };
+    expect(fromLibro(libro)).toMatchObject({ autores: [], sinAutor: true });
+    expect(toPayload(fromLibro(libro))).toMatchObject({ autores: [], sinAutor: true });
+    expect(autoresTexto(libro)).toBe("Sin autor");
+    expect(autoresTexto({ autores: [{ nombre: "A" }, { nombre: "B" }] })).toBe("A, B");
   });
 
   it("texto escrito: usa el existente si es único, si no crea nuevo", () => {
@@ -112,7 +133,19 @@ describe("fromDraft (borrador de la foto)", () => {
     expect(r.form.generos).toMatchObject([{ kind: "existente", id: 5 }, { kind: "nuevo", nombre: "Realismo mágico" }]);
     expect(r.form.autores.map((a) => a.kind)).toEqual(["existente", "resolver", "nuevo"]);
     expect(r.form.autores[1].candidatos.map((c) => c.detalle)).toEqual(["Argentina", "Uruguay"]);
-    expect(r.detectados).toEqual({ titulo: true, paginas: null });
+    expect(r.detectados).toEqual({ titulo: true, sinAutor: false, paginas: null });
+    expect(r.form.sinAutor).toBe(false);
+  });
+
+  it("sin autor solo si la IA lo reconoció; no encontrar autores no lo marca", () => {
+    const sinAutor = fromDraft({ ...draft, autores: [], sinAutor: true }, catalogs);
+    expect(sinAutor.form).toMatchObject({ autores: [], sinAutor: true });
+    expect(sinAutor.detectados.sinAutor).toBe(true);
+    expect(validate(sinAutor.form).autores).toBeUndefined();
+
+    const noEncontrado = fromDraft({ ...draft, autores: [], sinAutor: false }, catalogs);
+    expect(noEncontrado.form).toMatchObject({ autores: [], sinAutor: false });
+    expect(validate(noEncontrado.form).autores).toBe("Agregá al menos un autor o marcá el libro como sin autor");
   });
 
   it("autores y editoriales nuevos llegan con el sexo y el país buscados (país del catálogo si coincide)", () => {

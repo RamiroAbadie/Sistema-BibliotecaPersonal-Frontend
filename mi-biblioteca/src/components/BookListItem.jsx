@@ -3,10 +3,11 @@ import { Link as RouterLink } from "react-router-dom";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import LocationBadge from "./LocationBadge";
 import { spineColor } from "../domain/spines";
+import { autoresTexto } from "../domain/bookForm";
 
 /** Fila de resultado: título, autores y dónde está. Toda la fila es un link. */
 export default function BookListItem({ libro, showLocation = true }) {
-  const autores = libro.autores.map((a) => a.nombre).join(", ");
+  const autores = autoresTexto(libro);
   return (
     <ButtonBase
       component={RouterLink}
@@ -24,11 +25,9 @@ export default function BookListItem({ libro, showLocation = true }) {
         <Typography component="span" sx={{ fontFamily: (t) => t.typography.h4.fontFamily, fontWeight: 600, fontSize: "1.05rem", lineHeight: 1.3 }}>
           {libro.titulo}
         </Typography>
-        {autores && (
-          <Typography component="span" variant="body2" color="text.secondary" noWrap>
-            {autores}
-          </Typography>
-        )}
+        <Typography component="span" variant="body2" color="text.secondary" noWrap sx={{ fontStyle: libro.autores.length ? "normal" : "italic" }}>
+          {autores}
+        </Typography>
         {showLocation && (
           <Box sx={{ pt: 0.25 }}>
             <LocationBadge ubicacion={libro.ubicacion} size="sm" />

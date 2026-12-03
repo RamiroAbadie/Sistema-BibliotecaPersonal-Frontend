@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import {
-  Alert, AlertTitle, Box, Button, Link, Paper, Stack, TextField, Typography,
+  Alert, AlertTitle, Box, Button, Checkbox, FormControlLabel, Link, Paper, Stack, TextField, Typography,
 } from "@mui/material";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import EntityField from "../components/EntityField";
 import ShelfPicker from "../components/ShelfPicker";
 import { errorsFor, firstErrorField } from "../domain/bookForm";
@@ -74,10 +75,20 @@ export default function BookForm({
             helperText={visibles.titulo ?? (detectados.titulo ? "Leído de la foto: revisalo." : null)}
             slotProps={{ htmlInput: { maxLength: 300, autoCapitalize: "sentences" } }}
           />
-          <EntityField
-            entity="autores" id={FIELD_IDS.autores} items={form.autores} onChange={set("autores")}
-            catalog={catalogs.autores} paises={catalogs.paises} errors={errorsFor(visibles, "autores")} disabled={saving}
-          />
+          <Box>
+            <EntityField
+              entity="autores" id={FIELD_IDS.autores} items={form.autores} onChange={set("autores")}
+              catalog={catalogs.autores} paises={catalogs.paises} errors={errorsFor(visibles, "autores")}
+              disabled={saving || form.sinAutor}
+            />
+            <SinAutor
+              checked={Boolean(form.sinAutor)}
+              disabled={saving}
+              detectadoIa={detectados.sinAutor}
+              // Marcarlo quita los autores elegidos: un libro sin autor no tiene ninguno
+              onChange={(sinAutor) => onChange({ ...form, sinAutor, autores: sinAutor ? [] : form.autores })}
+            />
+          </Box>
           <EntityField
             entity="editoriales" id={FIELD_IDS.editoriales} items={form.editoriales} onChange={set("editoriales")}
             catalog={catalogs.editoriales} paises={catalogs.paises} errors={errorsFor(visibles, "editoriales")} disabled={saving}
@@ -133,6 +144,31 @@ export default function BookForm({
           <Button size="large" onClick={onCancel} disabled={saving} sx={{ flex: { xs: "0 0 auto" } }}>Cancelar</Button>
         </Paper>
       </Stack>
+    </Box>
+  );
+}
+
+function SinAutor({ checked, disabled, detectadoIa, onChange }) {
+  return (
+    <Box sx={{ mt: 0.5 }}>
+      <FormControlLabel
+        control={<Checkbox checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />}
+        label={
+          <span>
+            Sin autor
+            <Typography component="span" variant="body2" color="text.secondary" sx={{ display: "block" }}>
+              Anónimo, institucional (una constitución, una ley) u obra colectiva (una enciclopedia)
+            </Typography>
+          </span>
+        }
+        sx={{ alignItems: "flex-start", "& .MuiCheckbox-root": { mt: -0.75 } }}
+      />
+      {checked && detectadoIa && (
+        <Typography variant="body2" color="text.secondary" sx={{ display: "flex", alignItems: "center", gap: 0.5, ml: 4 }}>
+          <AutoAwesomeOutlinedIcon fontSize="small" aria-hidden />
+          La IA lo identificó como un libro sin autor: revisalo.
+        </Typography>
+      )}
     </Box>
   );
 }
