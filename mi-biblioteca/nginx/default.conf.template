@@ -27,9 +27,10 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        # El análisis de foto con OpenAI puede tardar
-        proxy_read_timeout 120s;
-        proxy_send_timeout 120s;
+        # El análisis de foto con OpenAI (con búsqueda web) puede tardar;
+        # tiene que superar a OPENAI_TIMEOUT del backend (120s)
+        proxy_read_timeout 150s;
+        proxy_send_timeout 150s;
     }
 
     # Archivos con hash en el nombre: cache largo

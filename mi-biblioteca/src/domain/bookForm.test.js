@@ -11,6 +11,7 @@ const catalogs = {
   ],
   editoriales: [{ idEditorial: 10, nombre: "Sudamericana", pais: "Argentina" }],
   generos: [{ idGenero: 5, descripcion: "Novela" }],
+  paises: [{ idPais: 1, nombre: "Uruguay" }],
 };
 
 describe("validate: mismas reglas y claves que LibroRequest", () => {
@@ -92,11 +93,15 @@ describe("fromDraft (borrador de la foto)", () => {
     titulo: "Cien años de soledad", paginas: null,
     autores: [
       { nombreDetectado: "Gabriel Garcia Marquez", exacta: true, candidatos: [{ id: 1, nombre: "Gabriel García Márquez" }] },
-      { nombreDetectado: "AAA", exacta: false, candidatos: [{ id: 2, nombre: "aaa" }, { id: 3, nombre: "aaa" }] },
-      { nombreDetectado: "Autora Nueva", exacta: false, candidatos: [] },
+      { nombreDetectado: "AAA", exacta: false, candidatos: [{ id: 2, nombre: "aaa" }, { id: 3, nombre: "aaa" }], sexo: "M", pais: "Chile" },
+      { nombreDetectado: "Autora Nueva", exacta: false, candidatos: [], sexo: "F", pais: "uruguay" },
     ],
-    editoriales: [], generosSugeridos: [{ nombreDetectado: "novela", exacta: true, candidatos: [{ id: 5, nombre: "Novela" }] }],
-    advertencias: ["La cantidad de páginas no figura en la foto."],
+    editoriales: [{ nombreDetectado: "Emecé", exacta: false, candidatos: [], sexo: null, pais: "Argentina" }],
+    generosSugeridos: [
+      { nombreDetectado: "novela", exacta: true, candidatos: [{ id: 5, nombre: "Novela" }] },
+      { nombreDetectado: "Realismo mágico", exacta: false, candidatos: [] },
+    ],
+    advertencias: ["No se encontró la cantidad de páginas."],
   };
 
   it("precarga el formulario, nunca la ubicación, y deja vacío lo ilegible", () => {
@@ -104,17 +109,30 @@ describe("fromDraft (borrador de la foto)", () => {
     expect(r.form.titulo).toBe("Cien años de soledad");
     expect(r.form.paginas).toBe("");
     expect(r.form.ubicacionId).toBeNull();
-    expect(r.form.generos).toEqual([]);
+    expect(r.form.generos).toMatchObject([{ kind: "existente", id: 5 }, { kind: "nuevo", nombre: "Realismo mágico" }]);
     expect(r.form.autores.map((a) => a.kind)).toEqual(["existente", "resolver", "nuevo"]);
     expect(r.form.autores[1].candidatos.map((c) => c.detalle)).toEqual(["Argentina", "Uruguay"]);
-    expect(r.sugerenciasGeneros).toEqual([{ nombre: "Novela", id: 5 }]);
-    expect(r.detectados).toEqual({ titulo: true, paginas: false });
+    expect(r.detectados).toEqual({ titulo: true, paginas: null });
+  });
+
+  it("autores y editoriales nuevos llegan con el sexo y el país buscados (país del catálogo si coincide)", () => {
+    const { form } = fromDraft(draft, catalogs);
+    expect(form.autores[2]).toMatchObject({ kind: "nuevo", sexo: "F", pais: { idPais: 1, nombre: "Uruguay" }, completadoIa: true });
+    expect(form.editoriales[0]).toMatchObject({ kind: "nuevo", sexo: "", pais: { nombre: "Argentina" }, completadoIa: true });
+    expect(toPayload({ ...form, autores: [] }).editoriales).toEqual([{ nombre: "Emecé", paisNombre: "Argentina" }]);
+    expect(form.generos[1].completadoIa).toBeUndefined();
+  });
+
+  it("páginas buscadas en internet se marcan como tales", () => {
+    expect(fromDraft({ ...draft, paginas: 300, paginasFuente: "INTERNET" }, catalogs).detectados.paginas).toBe("internet");
+    expect(fromDraft({ ...draft, paginas: 300, paginasFuente: "FOTO" }, catalogs).detectados.paginas).toBe("foto");
   });
 
   it("resolver: elegir candidato o crear nuevo", () => {
     const item = fromDraft(draft, catalogs).form.autores[1];
     expect(resolveItem("autores", item, 3, catalogs.autores)).toMatchObject({ kind: "existente", id: 3, detalle: "Uruguay" });
-    expect(resolveItem("autores", item, null, catalogs.autores)).toMatchObject({ kind: "nuevo", nombre: "AAA" });
+    // Marcarlo como nuevo conserva el sexo y el país buscados
+    expect(resolveItem("autores", item, null, catalogs.autores)).toMatchObject({ kind: "nuevo", nombre: "AAA", sexo: "M", pais: { nombre: "Chile" } });
   });
 });
 

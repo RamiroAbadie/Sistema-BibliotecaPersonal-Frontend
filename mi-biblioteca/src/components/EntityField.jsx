@@ -6,7 +6,8 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
-import { ENTITIES, created, existing, fromTypedText, resolveItem } from "../domain/bookForm";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { ENTITIES, created, existing, fromTypedText, paisDesdeNombre, resolveItem } from "../domain/bookForm";
 import { normalize } from "../domain/text";
 
 /**
@@ -155,6 +156,12 @@ function NewEntityDetails({ entity, item, index, paises, errors, disabled, onCha
           </Typography>
           <Button size="small" onClick={onRemove} disabled={disabled} sx={{ mt: -0.75 }}>Quitar</Button>
         </Box>
+        {item.completadoIa && (
+          <Typography variant="body2" color="text.secondary" sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: -1 }}>
+            <AutoAwesomeOutlinedIcon fontSize="small" aria-hidden />
+            {entity === "autores" ? "Sexo y país" : "País"} buscados en internet: revisalos.
+          </Typography>
+        )}
         <TextField
           id={`${idBase}-nombre`}
           label="Nombre"
@@ -183,9 +190,9 @@ function NewEntityDetails({ entity, item, index, paises, errors, disabled, onCha
           getOptionLabel={(o) => (typeof o === "string" ? o : o.nombre)}
           isOptionEqualToValue={(o, v) => (o.idPais != null && o.idPais === v.idPais) || normalize(o.nombre) === normalize(v.nombre)}
           filterOptions={paisFilter}
-          onChange={(_, v) => onChange({ ...item, pais: toPais(v, paises) })}
+          onChange={(_, v) => onChange({ ...item, pais: paisDesdeNombre(v, paises) })}
           onInputChange={(_, text, reason) => {
-            if (reason === "input") onChange({ ...item, pais: text.trim() ? toPais(text, paises) : null });
+            if (reason === "input") onChange({ ...item, pais: text.trim() ? paisDesdeNombre(text, paises) : null });
           }}
           renderInput={(params) => (
             <TextField {...params} label="País" error={Boolean(errPais)} helperText={errPais ?? "Si no está, escribilo y se agrega."} />
@@ -197,13 +204,6 @@ function NewEntityDetails({ entity, item, index, paises, errors, disabled, onCha
 }
 
 const paisFilter = createFilterOptions({ stringify: (o) => normalize(o.nombre), limit: 30 });
-
-function toPais(v, paises) {
-  if (!v) return null;
-  if (typeof v !== "string") return v;
-  const match = paises.find((p) => normalize(p.nombre) === normalize(v));
-  return match ?? { nombre: v };
-}
 
 // ── Coincidencia ambigua de la foto ──────────────────────────────────────────
 

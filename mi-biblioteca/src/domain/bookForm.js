@@ -17,6 +17,8 @@ export const MAX_RELACIONES = 20;
  *  - nuevo:     { kind, key, nombre, sexo, pais }       → se crea al guardar
  *  - resolver:  { kind, key, detectado, candidatos[] }  → la foto leyó un nombre
  *               parecido a uno o más existentes: la persona tiene que elegir
+ * Un "nuevo" que viene de la foto puede traer sexo y país ya buscados por la IA
+ * (completadoIa: true) para que la persona solo los revise.
  */
 export const ENTITIES = {
   autores: {
@@ -53,12 +55,22 @@ export function existing(entity, catalogItem) {
   };
 }
 
-export function created(nombre) {
-  return { kind: "nuevo", key: `n-${newId()}`, nombre: nombre.trim(), sexo: "", pais: null };
+export function created(nombre, { sexo = "", pais = null } = {}) {
+  const item = { kind: "nuevo", key: `n-${newId()}`, nombre: nombre.trim(), sexo: sexo ?? "", pais: pais ?? null };
+  if (item.sexo || item.pais) item.completadoIa = true;
+  return item;
 }
 
-export function toResolve(detectado, candidatos) {
-  return { kind: "resolver", key: `r-${newId()}`, detectado, candidatos };
+export function toResolve(detectado, candidatos, datosNuevo = {}) {
+  return { kind: "resolver", key: `r-${newId()}`, detectado, candidatos, datosNuevo };
+}
+
+/** País del catálogo con ese nombre (sin mayúsculas ni acentos) o uno nuevo con ese nombre. */
+export function paisDesdeNombre(nombre, paises = []) {
+  if (!nombre) return null;
+  if (typeof nombre !== "string") return nombre;
+  const match = paises.find((p) => normalize(p.nombre) === normalize(nombre));
+  return match ?? { nombre };
 }
 
 /** Si el texto coincide exactamente con un único registro, se usa ese; si no, es nuevo. */
@@ -88,14 +100,18 @@ export function fromLibro(libro) {
 
 /**
  * Convierte el borrador de /api/libros/analisis-foto en el estado del
- * formulario. Nunca elige la ubicación. Los géneros se ofrecen como
- * sugerencias (son una interpretación, no algo impreso en el libro).
+ * formulario. Nunca elige la ubicación. Autores y editoriales nuevos llegan
+ * con el sexo y el país que encontró la IA, para revisar.
  */
 export function fromDraft(draft, catalogs) {
   const convert = (entity, coincidencias) =>
     (coincidencias ?? []).map((c) => {
       const cfg = ENTITIES[entity];
       const lookup = (id) => catalogs[entity]?.find((x) => x[cfg.idKey] === id);
+      const datosNuevo = {
+        sexo: cfg.needsSexo && (c.sexo === "M" || c.sexo === "F") ? c.sexo : "",
+        pais: cfg.needsPais ? paisDesdeNombre(c.pais, catalogs.paises) : null,
+      };
       if (c.exacta && c.candidatos.length) {
         const item = lookup(c.candidatos[0].id);
         return existing(entity, item ?? { [cfg.idKey]: c.candidatos[0].id, [cfg.nameKey]: c.candidatos[0].nombre });
@@ -107,9 +123,10 @@ export function fromDraft(draft, catalogs) {
             const item = lookup(k.id);
             return { id: k.id, nombre: k.nombre, detalle: cfg.detailKey && item ? item[cfg.detailKey] : null };
           }),
+          datosNuevo,
         );
       }
-      return created(c.nombreDetectado);
+      return created(c.nombreDetectado, datosNuevo);
     });
 
   return {
@@ -119,19 +136,20 @@ export function fromDraft(draft, catalogs) {
       paginas: draft.paginas != null ? String(draft.paginas) : "",
       autores: convert("autores", draft.autores),
       editoriales: convert("editoriales", draft.editoriales),
+      generos: convert("generos", draft.generosSugeridos),
     },
-    detectados: { titulo: Boolean(draft.titulo), paginas: draft.paginas != null },
-    sugerenciasGeneros: (draft.generosSugeridos ?? []).map((c) => ({
-      nombre: c.exacta && c.candidatos.length ? c.candidatos[0].nombre : c.nombreDetectado,
-      id: c.exacta && c.candidatos.length ? c.candidatos[0].id : null,
-    })),
+    detectados: {
+      titulo: Boolean(draft.titulo),
+      // "foto" (impresa) | "internet" (buscada, puede variar según la edición) | null
+      paginas: draft.paginas == null ? null : draft.paginasFuente === "INTERNET" ? "internet" : "foto",
+    },
     advertencias: draft.advertencias ?? [],
   };
 }
 
 /** Resuelve un elemento "resolver": eligió un candidato (id) o "nuevo" (null). */
 export function resolveItem(entity, item, candidatoId, catalog) {
-  if (candidatoId == null) return { ...created(item.detectado), key: item.key };
+  if (candidatoId == null) return { ...created(item.detectado, item.datosNuevo), key: item.key };
   const cfg = ENTITIES[entity];
   const fromCatalog = catalog.find((c) => c[cfg.idKey] === candidatoId);
   const cand = item.candidatos.find((c) => c.id === candidatoId);

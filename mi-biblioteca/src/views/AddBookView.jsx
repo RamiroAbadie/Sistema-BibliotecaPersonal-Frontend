@@ -20,7 +20,7 @@ import { loadDraft, loadLastShelf, saveDraft, saveLastShelf } from "../domain/st
 import BookForm from "./BookForm";
 
 function nuevaSesion(origen = "manual") {
-  return { form: emptyForm(), clientRequestId: newId(), origen, detectados: {}, sugerenciasGeneros: [], advertencias: [] };
+  return { form: emptyForm(), clientRequestId: newId(), origen, detectados: {}, advertencias: [] };
 }
 
 export default function AddBookView() {
@@ -172,7 +172,6 @@ export default function AddBookView() {
             saving={saving}
             apiError={apiError}
             detectados={sesion.detectados}
-            sugerenciasGeneros={sesion.sugerenciasGeneros}
             lastUsedId={loadLastShelf()}
             onCreateBiblioteca={() => setCreandoBiblioteca(true)}
             onSubmit={guardar}
@@ -187,7 +186,7 @@ export default function AddBookView() {
                 {sesion.origen === "foto" && (
                   <Alert severity="info" role="status" icon={<AutoAwesomeOutlinedIcon />}>
                     <AlertTitle>Revisá lo que leímos de la foto</AlertTitle>
-                    Podés corregir cualquier dato. La ubicación la elegís vos. Nada se guarda hasta que toques «Guardar libro».
+                    Lo que no estaba en la foto se buscó en internet. Podés corregir cualquier dato. La ubicación la elegís vos. Nada se guarda hasta que toques «Guardar libro».
                     {sesion.advertencias.length > 0 && (
                       <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
                         {sesion.advertencias.map((a) => <li key={a}>{a}</li>)}
@@ -297,7 +296,7 @@ function PasoFoto({ foto, analisis, onAnalizar, onCancelar, onCambiar, onManual,
       {analizando && (
         <Box role="status" aria-live="polite">
           <LinearProgress sx={{ borderRadius: 1, height: 6 }} />
-          <Typography sx={{ mt: 1 }}>Leyendo la foto… puede tardar unos segundos.</Typography>
+          <Typography sx={{ mt: 1 }}>Leyendo la foto y buscando los datos del libro en internet… puede tardar hasta un minuto.</Typography>
         </Box>
       )}
 

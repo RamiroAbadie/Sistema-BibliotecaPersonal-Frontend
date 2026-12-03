@@ -28,7 +28,7 @@ const CATALOGOS = {
   "/api/config": { analisisFotoDisponible: true, fotoMaxBytes: 8388608 },
 };
 const BORRADOR = {
-  titulo: "Cien anios de soledad", paginas: 471,
+  titulo: "Cien anios de soledad", paginas: 471, paginasFuente: "INTERNET",
   autores: [
     { nombreDetectado: "GABRIEL GARCIA MARQUEZ", exacta: true, candidatos: [{ id: 1, nombre: "Gabriel García Márquez" }] },
     { nombreDetectado: "Ana Coautora", exacta: false, candidatos: [] },
@@ -111,6 +111,7 @@ describe("Alta desde foto", () => {
     await user.clear(titulo);
     await user.type(titulo, "Cien años de soledad");
     expect(screen.getByLabelText(/Páginas/)).toHaveValue("471");
+    expect(screen.getByText(/Buscada en internet/)).toBeInTheDocument();
 
     // Guardar sin resolver: errores por campo, nada enviado
     await user.click(screen.getByRole("button", { name: "Guardar libro" }));
@@ -121,11 +122,10 @@ describe("Alta desde foto", () => {
     expect(screen.getAllByText("Elegí en qué biblioteca y estante va el libro").length).toBeGreaterThan(0);
     expect(posts).toHaveLength(0);
 
-    // Resolver editorial ambigua, completar autora nueva, género sugerido y ubicación
+    // Resolver editorial ambigua, completar autora nueva y ubicación (el género ya vino cargado)
     await user.click(screen.getByRole("radio", { name: /Sudamericana Juvenil/ }));
     await user.click(screen.getByRole("radio", { name: "Femenino" }));
     await user.type(screen.getByRole("combobox", { name: "País" }), "Uruguay");
-    await user.click(screen.getByRole("button", { name: "Novela" }));
     await elegirUbicacion(user);
 
     // Doble toque en Guardar: un solo POST

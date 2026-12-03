@@ -1,13 +1,10 @@
 import { useEffect, useRef } from "react";
 import {
-  Alert, AlertTitle, Box, Button, Chip, Link, Paper, Stack, TextField, Typography,
+  Alert, AlertTitle, Box, Button, Link, Paper, Stack, TextField, Typography,
 } from "@mui/material";
-import AddIcon from "@mui/icons-material/Add";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import EntityField from "../components/EntityField";
 import ShelfPicker from "../components/ShelfPicker";
-import { created, errorsFor, existing, firstErrorField } from "../domain/bookForm";
-import { normalize } from "../domain/text";
+import { errorsFor, firstErrorField } from "../domain/bookForm";
 
 const LABELS = { titulo: "Título", autores: "Autores", editoriales: "Editorial", paginas: "Páginas", generos: "Géneros", ubicacionId: "Ubicación" };
 const FIELD_IDS = { titulo: "campo-titulo", autores: "campo-autores", editoriales: "campo-editoriales", paginas: "campo-paginas", generos: "campo-generos", ubicacionId: "campo-ubicacionId" };
@@ -18,7 +15,7 @@ const FIELD_IDS = { titulo: "campo-titulo", autores: "campo-autores", editoriale
  */
 export default function BookForm({
   form, onChange, errors, showErrors, focusToken, catalogs, saving, apiError, submitLabel = "Guardar libro",
-  onSubmit, onCancel, detectados = {}, sugerenciasGeneros = [], lastUsedId, onCreateBiblioteca, top,
+  onSubmit, onCancel, detectados = {}, lastUsedId, onCreateBiblioteca, top,
 }) {
   const visibles = showErrors ? errors : {};
   const summaryRef = useRef(null);
@@ -35,9 +32,9 @@ export default function BookForm({
   }, [focusToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resumen = summarize(visibles);
-  const generosSugeridos = sugerenciasGeneros.filter(
-    (s) => !form.generos.some((g) => normalize(g.nombre) === normalize(s.nombre)),
-  );
+  const ayudaPaginas = detectados.paginas === "internet"
+    ? "Buscada en internet: revisala, puede variar según la edición."
+    : detectados.paginas ? "Leído de la foto: revisalo." : null;
 
   return (
     <Box component="form" noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }} aria-busy={saving}>
@@ -93,36 +90,13 @@ export default function BookForm({
             required
             disabled={saving}
             error={Boolean(visibles.paginas)}
-            helperText={visibles.paginas ?? (detectados.paginas ? "Leído de la foto: revisalo." : null)}
+            helperText={visibles.paginas ?? ayudaPaginas}
             slotProps={{ htmlInput: { inputMode: "numeric", pattern: "[0-9]*", maxLength: 5 } }}
             sx={{ maxWidth: { sm: 220 } }}
           />
         </Section>
 
         <Section titulo="Géneros">
-          {generosSugeridos.length > 0 && (
-            <Box>
-              <Typography variant="body2" color="text.secondary" sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 1 }}>
-                <AutoAwesomeOutlinedIcon fontSize="small" aria-hidden /> Sugeridos a partir de la foto (tocá para agregar):
-              </Typography>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-                {generosSugeridos.map((s) => (
-                  <Chip
-                    key={s.nombre}
-                    label={s.id ? s.nombre : `${s.nombre} (nuevo)`}
-                    icon={<AddIcon />}
-                    variant="outlined"
-                    color="primary"
-                    disabled={saving}
-                    onClick={() => {
-                      const cat = s.id && catalogs.generos.find((g) => g.idGenero === s.id);
-                      set("generos")([...form.generos, cat ? existing("generos", cat) : created(s.nombre)]);
-                    }}
-                  />
-                ))}
-              </Box>
-            </Box>
-          )}
           <EntityField
             entity="generos" id={FIELD_IDS.generos} items={form.generos} onChange={set("generos")}
             catalog={catalogs.generos} paises={[]} errors={errorsFor(visibles, "generos")} disabled={saving}
