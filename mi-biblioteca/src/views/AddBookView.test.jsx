@@ -144,6 +144,24 @@ describe("Alta desde foto", () => {
     });
   });
 
+  it("autora y editorial nuevas llegan con el sexo y el país buscados", async () => {
+    respuestaAnalisis = () => json(200, {
+      ...BORRADOR,
+      autores: [{ nombreDetectado: "Isabel Allende", exacta: false, candidatos: [], sexo: "F", pais: "Chile" }],
+      editoriales: [{ nombreDetectado: "Sudamericana", exacta: false, candidatos: [], sexo: null, pais: "Argentina" }],
+    });
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await user.upload(screen.getByTestId("input-galeria"), foto());
+    await user.click(screen.getByRole("button", { name: "Analizar foto" }));
+    await screen.findByText("Revisá lo que leímos de la foto");
+
+    expect(screen.getByRole("radio", { name: "Femenino" })).toBeChecked();
+    const paises = screen.getAllByRole("combobox", { name: "País" });
+    expect(paises.map((p) => p.value)).toEqual(["Chile", "Argentina"]);
+  });
+
   it("si OpenAI falla se muestra cómo seguir y la carga manual funciona", async () => {
     respuestaAnalisis = () => json(503, { status: 503, code: "IA_SIN_CONEXION", message: "El servidor no pudo conectarse con OpenAI." });
     const user = userEvent.setup();
