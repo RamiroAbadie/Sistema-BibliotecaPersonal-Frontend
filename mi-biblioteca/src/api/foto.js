@@ -31,14 +31,35 @@ export async function prepararFoto(file) {
   }
 }
 
-/** POST multipart. No escribe nada en la base: devuelve un borrador. */
-export async function analizarFoto(file, { signal } = {}) {
-  const body = new FormData();
-  body.append("foto", file, file.name || "foto.jpg");
-  const base = import.meta.env.VITE_API_BASE_URL ?? "";
+const base = () => import.meta.env.VITE_API_BASE_URL ?? "";
+
+/** URL de la foto de un análisis del historial. */
+export const urlFotoAnalisis = (id) => `${base()}/api/libros/analisis-foto/${id}/foto`;
+
+/** Trae una foto del historial como archivo (para volver a analizarla). */
+export async function descargarFoto(url) {
   let res;
   try {
-    res = await fetch(`${base}/api/libros/analisis-foto`, { method: "POST", body, signal });
+    res = await fetch(url);
+  } catch (e) {
+    throw toApiError(e);
+  }
+  if (!res.ok) throw toApiError({ status: res.status, data: null });
+  const blob = await res.blob();
+  return new File([blob], "foto", { type: blob.type || "image/jpeg" });
+}
+
+/**
+ * POST multipart. No crea libros: devuelve un borrador (y el servidor guarda
+ * la foto en el historial). Si esa misma foto ya estaba analizada, el servidor
+ * no vuelve a llamar a la IA (reutilizado: true), salvo con forzar.
+ */
+export async function analizarFoto(file, { signal, forzar = false } = {}) {
+  const body = new FormData();
+  body.append("foto", file, file.name || "foto.jpg");
+  let res;
+  try {
+    res = await fetch(`${base()}/api/libros/analisis-foto${forzar ? "?forzar=true" : ""}`, { method: "POST", body, signal });
   } catch (e) {
     throw toApiError(e);
   }

@@ -25,7 +25,8 @@ const CATALOGOS = {
   "/api/paises": [{ idPais: 1, nombre: "Argentina" }, { idPais: 2, nombre: "Colombia" }],
   "/api/bibliotecas": BIBLIOTECAS,
   "/api/libros": [],
-  "/api/config": { analisisFotoDisponible: true, fotoMaxBytes: 8388608 },
+  "/api/config": { analisisFotoDisponible: true, fotoMaxBytes: 8388608, historialFotos: 10 },
+  "/api/libros/analisis-foto": { enCurso: 0, analisis: [] },
 };
 const BORRADOR = {
   titulo: "Cien anios de soledad", paginas: 471, paginasFuente: "INTERNET",
@@ -41,6 +42,8 @@ const BORRADOR = {
 let posts;
 let respuestaGuardado;
 let respuestaAnalisis;
+let analisisPedidos; // [{ forzar }] por cada POST de análisis
+let borrados;
 
 function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -48,6 +51,9 @@ function json(status, body) {
 
 beforeEach(() => {
   posts = [];
+  analisisPedidos = [];
+  borrados = [];
+  CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 0, analisis: [] };
   respuestaGuardado = () => json(201, { idLibro: 99, titulo: "Cien años de soledad", autores: [], editoriales: [], generos: [], ubicacion: { idUbicacion: 112, estante: 2, idBiblioteca: 1, biblioteca: "Ramiro #1" } });
   respuestaAnalisis = () => json(200, BORRADOR);
   sessionStorage.clear();
@@ -58,7 +64,24 @@ beforeEach(() => {
     const req = input instanceof Request ? input : new Request(input, init);
     const path = new URL(req.url).pathname;
     if (req.method === "GET" && path in CATALOGOS) return json(200, CATALOGOS[path]);
-    if (req.method === "POST" && path === "/api/libros/analisis-foto") return respuestaAnalisis();
+    if (req.method === "POST" && path === "/api/libros/analisis-foto") {
+      analisisPedidos.push({ forzar: new URL(req.url).searchParams.get("forzar") === "true" });
+      // Como fetch real: cancelar rechaza con AbortError
+      const signal = init?.signal;
+      if (!signal) return respuestaAnalisis();
+      return Promise.race([respuestaAnalisis(), new Promise((_, rej) => {
+        signal.addEventListener("abort", () => rej(new DOMException("Cancelado", "AbortError")));
+      })]);
+    }
+    if (req.method === "GET" && path === "/api/libros/analisis-foto/3") return json(200, { ...BORRADOR, analisisId: 3, reutilizado: true });
+    if (req.method === "GET" && path === "/api/libros/analisis-foto/3/foto") {
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), { status: 200, headers: { "Content-Type": "image/jpeg" } });
+    }
+    if (req.method === "DELETE" && path.startsWith("/api/libros/analisis-foto/")) {
+      borrados.push(path);
+      CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 0, analisis: [] };
+      return new Response(null, { status: 204 });
+    }
     if (req.method === "POST" && path === "/api/libros") {
       posts.push(await req.json());
       return respuestaGuardado();
@@ -228,8 +251,120 @@ describe("Alta desde foto", () => {
       expect(screen.getByRole("button", { name: "Sacar foto" })).toBeDisabled();
       expect(screen.getByRole("button", { name: /Cargar manualmente/ })).toBeEnabled();
     } finally {
-      CATALOGOS["/api/config"] = { analisisFotoDisponible: true, fotoMaxBytes: 8388608 };
+      CATALOGOS["/api/config"] = { analisisFotoDisponible: true, fotoMaxBytes: 8388608, historialFotos: 10 };
     }
+  });
+});
+
+describe("Historial de fotos analizadas", () => {
+  const RECIENTE = { id: 3, titulo: "Cien anios de soledad", autores: ["GABRIEL GARCIA MARQUEZ"], sinAutor: false, fecha: new Date().toISOString() };
+
+  it("retomar una foto analizada no vuelve a consultar a la IA y se puede volver a analizar a propósito", async () => {
+    CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 0, analisis: [RECIENTE] };
+    const user = userEvent.setup();
+    renderApp();
+
+    const item = await screen.findByRole("button", { name: /^Cien anios de soledad/ });
+    expect(item).toHaveTextContent("GABRIEL GARCIA MARQUEZ · recién");
+    await waitFor(() => expect(item).toBeEnabled());
+    await user.click(item);
+
+    await screen.findByText("Revisá lo que leímos de la foto");
+    expect(screen.getByLabelText(/Título/)).toHaveValue("Cien anios de soledad");
+    expect(screen.getByText(/ya estaba analizada/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver la foto" })).toBeInTheDocument();
+    expect(analisisPedidos).toHaveLength(0);
+
+    // Volver a analizar: descarga la foto guardada y la manda con forzar
+    respuestaAnalisis = () => json(200, { ...BORRADOR, titulo: "Cien años de soledad", analisisId: 3, reutilizado: false });
+    await user.click(screen.getByRole("button", { name: "Volver a analizar" }));
+    await waitFor(() => expect(screen.getByLabelText(/Título/)).toHaveValue("Cien años de soledad"));
+    expect(analisisPedidos).toEqual([{ forzar: true }]);
+    expect(screen.queryByText(/ya estaba analizada/)).not.toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+  });
+
+  it("se busca en las fotos recientes por título o autor sin consultar al servidor", async () => {
+    CATALOGOS["/api/libros/analisis-foto"] = {
+      enCurso: 0,
+      analisis: [
+        RECIENTE,
+        { id: 4, titulo: "Bernini", autores: ["Maurizio Fagiolo dell’Arco"], sinAutor: false, fecha: RECIENTE.fecha },
+        { id: 5, titulo: "Constitución Nacional", autores: [], sinAutor: true, fecha: RECIENTE.fecha },
+      ],
+    };
+    const user = userEvent.setup();
+    renderApp();
+    const buscar = await screen.findByRole("searchbox", { name: "Buscar por título o autor" });
+    await screen.findByRole("button", { name: /^Bernini/ });
+    const pedidosAntes = globalThis.fetch.mock.calls.length;
+
+    await user.type(buscar, "garcia");      // por autor, sin acentos ni mayúsculas
+    expect(screen.getByRole("button", { name: /^Cien anios de soledad/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Bernini/ })).not.toBeInTheDocument();
+
+    await user.clear(buscar);
+    await user.type(buscar, "constitucion"); // por título
+    expect(screen.getByRole("button", { name: /^Constitución Nacional/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Cien anios/ })).not.toBeInTheDocument();
+
+    await user.clear(buscar);
+    await user.type(buscar, "zzz");
+    expect(screen.getByText("Ninguna foto reciente coincide con «zzz».")).toBeInTheDocument();
+    expect(globalThis.fetch.mock.calls.length).toBe(pedidosAntes);
+  });
+
+  it("quitar una foto del historial pide confirmación", async () => {
+    CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 0, analisis: [RECIENTE] };
+    const user = userEvent.setup();
+    renderApp();
+    const quitar = await screen.findByRole("button", { name: "Quitar «Cien anios de soledad» del historial" });
+
+    // Cancelar no borra nada
+    await user.click(quitar);
+    let dialogo = await screen.findByRole("dialog", { name: "¿Quitar esta foto del historial?" });
+    await user.click(within(dialogo).getByRole("button", { name: /Cancelar|Volver/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(borrados).toEqual([]);
+
+    await user.click(quitar);
+    dialogo = await screen.findByRole("dialog", { name: "¿Quitar esta foto del historial?" });
+    await user.click(within(dialogo).getByRole("button", { name: "Quitar" }));
+    await waitFor(() => expect(borrados).toEqual(["/api/libros/analisis-foto/3"]));
+    await waitFor(() => expect(screen.queryByText("Fotos analizadas recientemente")).not.toBeInTheDocument());
+  });
+
+  it("un análisis que el servidor sigue terminando aparece solo en la lista", async () => {
+    CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 1, analisis: [] };
+    renderApp();
+    expect(await screen.findByText(/Terminando un análisis/)).toBeInTheDocument();
+
+    // El servidor termina: la lista se actualiza sin salir de la pantalla
+    CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 0, analisis: [RECIENTE] };
+    expect(await screen.findByRole("button", { name: /^Cien anios de soledad/ }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Terminando un análisis/)).not.toBeInTheDocument();
+  });
+
+  it("reintentar después de cancelar manda la misma foto ya preparada", async () => {
+    let liberar;
+    respuestaAnalisis = () => new Promise((res) => { liberar = () => res(json(200, BORRADOR)); });
+    // prepararFoto usa createImageBitmap: si falla, manda la original; alcanza para contar
+    globalThis.createImageBitmap = vi.fn(async () => { throw new Error("sin decodificador"); });
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await user.upload(screen.getByTestId("input-galeria"), foto());
+    await user.click(screen.getByRole("button", { name: "Analizar foto" }));
+    expect(await screen.findByText(/igual termina y queda en/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancelar análisis" }));
+
+    respuestaAnalisis = () => json(200, BORRADOR);
+    await user.click(await screen.findByRole("button", { name: "Analizar foto" }));
+    await screen.findByText("Revisá lo que leímos de la foto");
+    liberar?.();
+    expect(analisisPedidos).toEqual([{ forzar: false }, { forzar: false }]);
+    expect(globalThis.createImageBitmap).toHaveBeenCalledTimes(1); // se preparó una sola vez
+    delete globalThis.createImageBitmap;
   });
 });
 

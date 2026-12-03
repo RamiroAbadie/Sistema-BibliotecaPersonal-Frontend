@@ -1,27 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Alert, AlertTitle, Box, Button, ButtonBase, Collapse, LinearProgress, Paper, Stack, Typography,
+  Alert, AlertTitle, Avatar, Box, Button, ButtonBase, Collapse, IconButton, LinearProgress, List, ListItem,
+  InputAdornment, ListItemAvatar, ListItemButton, ListItemText, Paper, Stack, TextField, Typography,
 } from "@mui/material";
 import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import { useCrearLibroMutation, useGetConfigQuery } from "../api/api";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import HistoryIcon from "@mui/icons-material/History";
+import SearchIcon from "@mui/icons-material/Search";
+import {
+  useBorrarAnalisisMutation, useCrearLibroMutation, useGetAnalisisRecientesQuery, useGetConfigQuery,
+  useLazyRetomarAnalisisQuery,
+} from "../api/api";
 import { useCatalogs } from "../api/useCatalogs";
 import { toApiError } from "../api/errors";
-import { analizarFoto, prepararFoto } from "../api/foto";
+import { analizarFoto, descargarFoto, prepararFoto, urlFotoAnalisis } from "../api/foto";
 import BibliotecaDialog from "../components/BibliotecaDialog";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { ErrorState, Loading } from "../components/States";
 import { emptyForm, fromDraft, isDirty, toPayload, validate } from "../domain/bookForm";
 import { newId } from "../domain/ids";
 import { loadDraft, loadLastShelf, saveDraft, saveLastShelf } from "../domain/storage";
+import { haceCuanto, matchesQuery } from "../domain/text";
 import BookForm from "./BookForm";
 
 function nuevaSesion(origen = "manual") {
-  return { form: emptyForm(), clientRequestId: newId(), origen, detectados: {}, advertencias: [] };
+  return {
+    form: emptyForm(), clientRequestId: newId(), origen, detectados: {}, advertencias: [],
+    analisisId: null, reutilizado: false,
+  };
 }
+
+/** Foto guardada en el historial de análisis del servidor. */
+const fotoDelHistorial = (id) => ({ file: null, url: urlFotoAnalisis(id) });
 
 export default function AddBookView() {
   const navigate = useNavigate();
@@ -32,10 +46,18 @@ export default function AddBookView() {
   const recuperado = useMemo(() => loadDraft(), []);
   const [paso, setPaso] = useState(recuperado ? "formulario" : "inicio"); // inicio | foto | formulario
   const [sesion, setSesion] = useState(recuperado ?? nuevaSesion());
-  const [foto, setFoto] = useState(null); // { file, url }
-  const [analisis, setAnalisis] = useState({ estado: "idle", error: null });
+  // { file, url }: file es la elegida en este dispositivo; sin file, es una del historial
+  const [foto, setFoto] = useState(null);
+  // forzar: el último pedido fue «Volver a analizar» (Reintentar mantiene el modo)
+  const [analisis, setAnalisis] = useState({ estado: "idle", error: null, forzar: false });
   const [verFoto, setVerFoto] = useState(false);
   const abortRef = useRef(null);
+  // La foto ya achicada: reintentar manda los mismos bytes y el servidor
+  // reconoce la foto (no la vuelve a pagar si ya la analizó o la está analizando)
+  const preparada = useRef(null);
+  const [retomarAnalisis] = useLazyRetomarAnalisisQuery();
+  const [retomando, setRetomando] = useState(null);
+  const [errorHistorial, setErrorHistorial] = useState(null);
 
   const [showErrors, setShowErrors] = useState(false);
   const [focusToken, setFocusToken] = useState(0);
@@ -54,38 +76,79 @@ export default function AddBookView() {
   useEffect(() => () => {
     abortRef.current?.abort();
   }, []);
-  useEffect(() => () => foto && URL.revokeObjectURL(foto.url), [foto]);
+  useEffect(() => () => foto?.url.startsWith("blob:") && URL.revokeObjectURL(foto.url), [foto]);
+
+  // Un borrador recuperado tras recargar ya no tiene la foto local: se usa la del historial
+  const fotoActual = foto ?? (sesion.analisisId ? fotoDelHistorial(sesion.analisisId) : null);
 
   const errors = useMemo(() => ({ ...validate(sesion.form), ...serverErrors }), [sesion.form, serverErrors]);
 
   // ── Foto ───────────────────────────────────────────────────────────────────
   const elegirFoto = (file) => {
     if (!file) return;
+    preparada.current = null;
     setFoto({ file, url: URL.createObjectURL(file) });
-    setAnalisis({ estado: "idle", error: null });
+    setAnalisis({ estado: "idle", error: null, forzar: false });
     setPaso("foto");
   };
 
-  const analizar = async () => {
-    if (!foto || analisis.estado === "analizando") return;
+  const aplicarBorrador = (borrador) => {
+    const r = fromDraft(borrador, catalogs.data);
+    setSesion({ ...nuevaSesion("foto"), ...r, analisisId: borrador.analisisId ?? null, reutilizado: Boolean(borrador.reutilizado) });
+    setShowErrors(false);
+    setServerErrors({});
+    setApiError(null);
+    setPaso("formulario");
+    window.scrollTo({ top: 0 });
+  };
+
+  const analizar = async ({ forzar = false, f = foto } = {}) => {
+    if (!f || analisis.estado === "analizando") return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setAnalisis({ estado: "analizando", error: null });
+    setAnalisis({ estado: "analizando", error: null, forzar });
     try {
-      const archivo = await prepararFoto(foto.file);
-      const borrador = await analizarFoto(archivo, { signal: controller.signal });
-      const r = fromDraft(borrador, catalogs.data);
-      setSesion({ ...nuevaSesion("foto"), ...r });
-      setShowErrors(false);
-      setServerErrors({});
-      setAnalisis({ estado: "idle", error: null });
-      setPaso("formulario");
-      window.scrollTo({ top: 0 });
+      let archivo = preparada.current;
+      if (!archivo) {
+        archivo = f.file ? await prepararFoto(f.file) : await descargarFoto(f.url);
+        preparada.current = archivo;
+      }
+      const borrador = await analizarFoto(archivo, { signal: controller.signal, forzar });
+      setAnalisis({ estado: "idle", error: null, forzar: false });
+      aplicarBorrador(borrador);
     } catch (e) {
-      if (e?.code === "CANCELADO") setAnalisis({ estado: "idle", error: null });
-      else setAnalisis({ estado: "error", error: e });
+      if (e?.code === "CANCELADO") setAnalisis({ estado: "idle", error: null, forzar });
+      else setAnalisis({ estado: "error", error: e, forzar });
     } finally {
       abortRef.current = null;
+    }
+  };
+
+  // Ya se pagó: se vuelve a consultar a la IA solo si se pide explícitamente
+  const volverAAnalizar = () => {
+    const f = fotoActual;
+    if (!f) return;
+    if (!foto) {
+      preparada.current = null;
+      setFoto(f);
+    }
+    setPaso("foto");
+    analizar({ forzar: true, f });
+  };
+
+  const retomar = async (item) => {
+    if (retomando) return;
+    setRetomando(item.id);
+    setErrorHistorial(null);
+    try {
+      const borrador = await retomarAnalisis(item.id).unwrap();
+      preparada.current = null;
+      setFoto(fotoDelHistorial(item.id));
+      aplicarBorrador(borrador);
+    } catch (e) {
+      setErrorHistorial(toApiError(e));
+    } finally {
+      setRetomando(null);
     }
   };
 
@@ -143,6 +206,14 @@ export default function AddBookView() {
           configCargando={config.isLoading}
           onFoto={elegirFoto}
           onManual={() => { setSesion(nuevaSesion()); setPaso("formulario"); }}
+          recientes={
+            <Recientes
+              onRetomar={retomar}
+              retomando={retomando}
+              deshabilitado={catalogs.isLoading}
+              error={errorHistorial}
+            />
+          }
         />
       )}
 
@@ -150,11 +221,12 @@ export default function AddBookView() {
         <PasoFoto
           foto={foto}
           analisis={analisis}
-          onAnalizar={analizar}
+          onAnalizar={() => analizar({ forzar: analisis.forzar })}
           onCancelar={cancelarAnalisis}
           onCambiar={elegirFoto}
+          conHistorial={config.data?.historialFotos > 0}
           onManual={() => { setSesion(nuevaSesion()); setPaso("formulario"); }}
-          onVolver={() => { setFoto(null); setPaso("inicio"); }}
+          onVolver={() => { setFoto(null); preparada.current = null; setPaso("inicio"); }}
         />
       )}
 
@@ -187,6 +259,16 @@ export default function AddBookView() {
                   <Alert severity="info" role="status" icon={<AutoAwesomeOutlinedIcon />}>
                     <AlertTitle>Revisá lo que leímos de la foto</AlertTitle>
                     Lo que no estaba en la foto se buscó en internet. Podés corregir cualquier dato. La ubicación la elegís vos. Nada se guarda hasta que toques «Guardar libro».
+                    {sesion.reutilizado && (
+                      <Box sx={{ mt: 1 }}>
+                        Esta foto ya estaba analizada: usamos ese resultado sin volver a consultar a la IA.
+                        {fotoActual && (
+                          <Button size="small" color="inherit" sx={{ ml: 1, verticalAlign: "baseline" }} onClick={volverAAnalizar}>
+                            Volver a analizar
+                          </Button>
+                        )}
+                      </Box>
+                    )}
                     {sesion.advertencias.length > 0 && (
                       <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
                         {sesion.advertencias.map((a) => <li key={a}>{a}</li>)}
@@ -194,13 +276,13 @@ export default function AddBookView() {
                     )}
                   </Alert>
                 )}
-                {foto && (
+                {fotoActual && (
                   <Box>
                     <Button size="small" startIcon={<ImageOutlinedIcon />} onClick={() => setVerFoto((v) => !v)} aria-expanded={verFoto}>
                       {verFoto ? "Ocultar la foto" : "Ver la foto"}
                     </Button>
                     <Collapse in={verFoto}>
-                      <Box component="img" src={foto.url} alt="Foto del libro" sx={{ mt: 1, maxWidth: "100%", maxHeight: 320, borderRadius: 2, border: "1px solid", borderColor: "divider" }} />
+                      <Box component="img" src={fotoActual.url} alt="Foto del libro" sx={{ mt: 1, maxWidth: "100%", maxHeight: 320, borderRadius: 2, border: "1px solid", borderColor: "divider" }} />
                     </Collapse>
                   </Box>
                 )}
@@ -231,7 +313,7 @@ export default function AddBookView() {
 
 // ── Paso 1: elegir cómo cargar ───────────────────────────────────────────────
 
-function Inicio({ fotoDisponible, configCargando, onFoto, onManual }) {
+function Inicio({ fotoDisponible, configCargando, onFoto, onManual, recientes }) {
   const camara = useRef(null);
   const galeria = useRef(null);
   return (
@@ -278,13 +360,115 @@ function Inicio({ fotoDisponible, configCargando, onFoto, onManual }) {
           <Typography color="text.secondary" component="span">Escribís los datos vos. Funciona aunque no haya internet.</Typography>
         </Box>
       </ButtonBase>
+
+      {recientes}
     </Stack>
+  );
+}
+
+// ── Fotos ya analizadas: retomar sin volver a pagar la IA ────────────────────
+
+// Mientras el servidor termina un análisis (p. ej. uno cancelado), la lista se actualiza sola
+const ACTUALIZAR_CADA_MS = 2500;
+
+function Recientes({ onRetomar, retomando, deshabilitado, error }) {
+  const [enCurso, setEnCurso] = useState(0);
+  const lista = useGetAnalisisRecientesQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: enCurso > 0 ? ACTUALIZAR_CADA_MS : 0,
+  });
+  const enCursoServidor = lista.data?.enCurso ?? 0;
+  useEffect(() => setEnCurso(enCursoServidor), [enCursoServidor]);
+  const [borrar] = useBorrarAnalisisMutation();
+  // El item queda guardado al cerrar, así el texto no cambia durante la animación
+  const [aBorrar, setABorrar] = useState({ abierto: false, item: null });
+  const [busqueda, setBusqueda] = useState("");
+  const items = lista.data?.analisis ?? [];
+  if (!items.length && !enCursoServidor) return null; // sin historial (o no disponible): no se muestra nada
+  // Se filtra lo ya cargado: buscar no hace pedidos al servidor ni a la IA
+  const visibles = items.filter((a) => matchesQuery(`${a.titulo ?? ""} ${a.autores.join(" ")}`, busqueda));
+
+  return (
+    <Paper variant="outlined" component="section" aria-labelledby="titulo-recientes" sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3 }}>
+      <Box sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
+        <HistoryIcon color="primary" sx={{ fontSize: 32 }} aria-hidden />
+        <Box>
+          <Typography variant="h3" component="h2" id="titulo-recientes">Fotos analizadas recientemente</Typography>
+          <Typography color="text.secondary">Si cancelaste o descartaste una carga, retomala desde acá sin volver a consultar a la IA.</Typography>
+        </Box>
+      </Box>
+      {error && <Alert severity="error" role="alert" sx={{ mt: 2 }}>{error.message}</Alert>}
+      {enCursoServidor > 0 && (
+        <Box role="status" aria-live="polite" sx={{ mt: 2 }}>
+          <LinearProgress sx={{ borderRadius: 1 }} />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {enCursoServidor === 1 ? "Terminando un análisis…" : `Terminando ${enCursoServidor} análisis…`} Va a aparecer acá en unos segundos.
+          </Typography>
+        </Box>
+      )}
+      {items.length > 1 && (
+        <TextField
+          type="search"
+          size="small"
+          fullWidth
+          label="Buscar por título o autor"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          sx={{ mt: 2 }}
+          slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon aria-hidden /></InputAdornment> } }}
+        />
+      )}
+      {items.length > 0 && !visibles.length && (
+        <Typography color="text.secondary" role="status" sx={{ mt: 2 }}>
+          Ninguna foto reciente coincide con «{busqueda.trim()}».
+        </Typography>
+      )}
+      <List sx={{ mt: 1 }}>
+        {visibles.map((a) => {
+          const titulo = a.titulo ?? "Sin título";
+          const autores = a.sinAutor ? "Sin autor" : a.autores.join(", ");
+          return (
+            <ListItem
+              key={a.id}
+              disablePadding
+              secondaryAction={
+                <IconButton edge="end" aria-label={`Quitar «${titulo}» del historial`} onClick={() => setABorrar({ abierto: true, item: a })} disabled={retomando === a.id}>
+                  <DeleteOutlineIcon />
+                </IconButton>
+              }
+            >
+              <ListItemButton onClick={() => onRetomar(a)} disabled={deshabilitado || retomando != null} sx={{ borderRadius: 2 }}>
+                <ListItemAvatar>
+                  <Avatar variant="rounded" src={urlFotoAnalisis(a.id)} alt="" slotProps={{ img: { loading: "lazy" } }} sx={{ width: 48, height: 48, mr: 1.5 }}>
+                    <ImageOutlinedIcon />
+                  </Avatar>
+                </ListItemAvatar>
+                <ListItemText
+                  primary={titulo}
+                  secondary={[autores, haceCuanto(a.fecha)].filter(Boolean).join(" · ")}
+                />
+              </ListItemButton>
+            </ListItem>
+          );
+        })}
+      </List>
+      <ConfirmDialog
+        open={aBorrar.abierto}
+        title="¿Quitar esta foto del historial?"
+        confirmLabel="Quitar"
+        danger
+        onConfirm={() => { borrar(aBorrar.item.id); setABorrar((x) => ({ ...x, abierto: false })); }}
+        onClose={() => setABorrar((x) => ({ ...x, abierto: false }))}
+      >
+        Se borra la foto de «{aBorrar.item?.titulo ?? "Sin título"}» y lo que respondió la IA. Para cargar este libro desde la foto habría que analizarla de nuevo (y volver a pagar el análisis). No afecta a ningún libro guardado.
+      </ConfirmDialog>
+    </Paper>
   );
 }
 
 // ── Paso 2: vista previa y análisis ──────────────────────────────────────────
 
-function PasoFoto({ foto, analisis, onAnalizar, onCancelar, onCambiar, onManual, onVolver }) {
+function PasoFoto({ foto, analisis, onAnalizar, onCancelar, onCambiar, onManual, onVolver, conHistorial }) {
   const input = useRef(null);
   const analizando = analisis.estado === "analizando";
   return (
@@ -297,6 +481,9 @@ function PasoFoto({ foto, analisis, onAnalizar, onCancelar, onCambiar, onManual,
         <Box role="status" aria-live="polite">
           <LinearProgress sx={{ borderRadius: 1, height: 6 }} />
           <Typography sx={{ mt: 1 }}>Leyendo la foto y buscando los datos del libro en internet… puede tardar hasta un minuto.</Typography>
+          {conHistorial && (
+            <Typography variant="body2" color="text.secondary">Si cancelás, el análisis igual termina y queda en «Fotos analizadas recientemente».</Typography>
+          )}
         </Box>
       )}
 

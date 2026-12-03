@@ -9,7 +9,7 @@ const CATALOGOS = ["Autor", "Editorial", "Genero", "Pais"];
 export const api = createApi({
   reducerPath: "api",
   baseQuery: fetchBaseQuery({ baseUrl, timeout: 20000 }),
-  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config"],
+  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config", "AnalisisFoto"],
   endpoints: (b) => ({
     getLibros:      b.query({ query: () => "/api/libros", providesTags: ["Libro"] }),
     getBibliotecas: b.query({ query: () => "/api/bibliotecas", providesTags: ["Biblioteca"] }),
@@ -18,6 +18,14 @@ export const api = createApi({
     getGeneros:     b.query({ query: () => "/api/generos", providesTags: ["Genero"] }),
     getPaises:      b.query({ query: () => "/api/paises", providesTags: ["Pais"] }),
     getConfig:      b.query({ query: () => "/api/config", providesTags: ["Config"] }),
+
+    // Historial de fotos analizadas: retomar una carga sin volver a pagar la IA
+    getAnalisisRecientes: b.query({ query: () => "/api/libros/analisis-foto", providesTags: ["AnalisisFoto"] }),
+    retomarAnalisis: b.query({ query: (id) => `/api/libros/analisis-foto/${id}`, keepUnusedDataFor: 0 }),
+    borrarAnalisis: b.mutation({
+      query: (id) => ({ url: `/api/libros/analisis-foto/${id}`, method: "DELETE" }),
+      invalidatesTags: ["AnalisisFoto"],
+    }),
 
     // Guardar un libro puede crear autores/editoriales/géneros/países nuevos
     crearLibro: b.mutation({
@@ -55,6 +63,7 @@ export const api = createApi({
 export const {
   useGetLibrosQuery, useGetBibliotecasQuery, useGetAutoresQuery, useGetEditorialesQuery,
   useGetGenerosQuery, useGetPaisesQuery, useGetConfigQuery,
+  useGetAnalisisRecientesQuery, useLazyRetomarAnalisisQuery, useBorrarAnalisisMutation,
   useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useBorrarLibroMutation,
   useCrearBibliotecaMutation, useActualizarBibliotecaMutation, useBorrarBibliotecaMutation,
 } = api;
