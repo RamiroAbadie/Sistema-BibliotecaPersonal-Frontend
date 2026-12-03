@@ -13,6 +13,7 @@ import PlaceIcon from "@mui/icons-material/Place";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
 import OutboundOutlinedIcon from "@mui/icons-material/OutboundOutlined";
 import KeyboardReturnIcon from "@mui/icons-material/KeyboardReturn";
+import QrCode2Icon from "@mui/icons-material/QrCode2";
 import { useBorrarLibroMutation, useGetBibliotecasQuery, useGetLibrosQuery, useSacarLibroMutation } from "../api/api";
 import { toApiError } from "../api/errors";
 import { useOperacion } from "../api/useOperacion";
@@ -21,6 +22,7 @@ import BookcaseDiagram from "../components/BookcaseDiagram";
 import BookHistory from "../components/BookHistory";
 import BookListItem from "../components/BookListItem";
 import ConfirmDialog from "../components/ConfirmDialog";
+import EtiquetaDialog from "../components/EtiquetaDialog";
 import MoveBookDialog from "../components/MoveBookDialog";
 import ReturnBookDialog from "../components/ReturnBookDialog";
 import TakeOutDialog from "../components/TakeOutDialog";
@@ -39,7 +41,7 @@ export default function BookView() {
   const perfil = useSelector(selectPerfil);
   const libros = useGetLibrosQuery();
   const bibliotecas = useGetBibliotecasQuery();
-  const [dialogo, setDialogo] = useState(null); // mover | devolver | fuera | borrar
+  const [dialogo, setDialogo] = useState(null); // mover | devolver | fuera | borrar | etiqueta
   const [aviso, setAviso] = useState(location.state?.aviso ?? null);
   const [recienGuardado] = useState(Boolean(location.state?.aviso));
   // Abierta desde un lomo del estante: el libro «sale» del estante al entrar
@@ -214,6 +216,9 @@ export default function BookView() {
         <Button variant="contained" startIcon={<EditOutlinedIcon />} component={RouterLink} to={`/libros/${libro.idLibro}/editar`}>
           Editar datos
         </Button>
+        <Button variant="outlined" startIcon={<QrCode2Icon />} onClick={() => setDialogo("etiqueta")}>
+          Etiqueta QR
+        </Button>
         <Button color="error" startIcon={<DeleteOutlineIcon />} onClick={() => setDialogo("borrar")}>
           Eliminar
         </Button>
@@ -257,6 +262,7 @@ export default function BookView() {
         onClose={() => setDialogo(null)}
         onDone={(l) => setAviso(`Anotado: fuera del estante, lo tiene ${l.tenedor?.nombre}`)}
       />
+      <EtiquetaDialog open={dialogo === "etiqueta"} libro={libro} onClose={() => setDialogo(null)} />
       <ConfirmDialog
         open={dialogo === "borrar"}
         title="¿Eliminar este libro?"

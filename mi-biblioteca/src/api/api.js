@@ -39,7 +39,7 @@ export const api = createApi({
   // Al volver a la pestaña o recuperar la red se actualiza lo que está en pantalla
   refetchOnFocus: true,
   refetchOnReconnect: true,
-  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config", "AnalisisFoto", "Perfil", "Actividad"],
+  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config", "AnalisisFoto", "Perfil", "Actividad", "Sello", "Etiqueta"],
   endpoints: (b) => ({
     getPerfiles:    b.query({ query: () => "/api/perfiles", providesTags: ["Perfil"] }),
     getLibros:      b.query({ query: () => "/api/libros", providesTags: ["Libro"] }),
@@ -89,7 +89,7 @@ export const api = createApi({
     }),
     borrarLibro: b.mutation({
       query: (id) => ({ url: `/api/libros/${id}`, method: "DELETE" }),
-      invalidatesTags: FISICO,
+      invalidatesTags: [...FISICO, "Etiqueta"],
     }),
 
     crearBiblioteca: b.mutation({
@@ -104,8 +104,42 @@ export const api = createApi({
       query: (id) => ({ url: `/api/bibliotecas/${id}`, method: "DELETE" }),
       invalidatesTags: ["Biblioteca"],
     }),
+
+    // Etiquetas QR: el sello de la biblioteca y la hoja que se junta para imprimir.
+    // Las operaciones de la hoja devuelven la lista completa: se guarda tal cual.
+    getSello: b.query({ query: () => "/api/sello", providesTags: ["Sello"] }),
+    guardarSello: b.mutation({
+      query: (body) => ({ url: "/api/sello", method: "PUT", body }),
+      async onQueryStarted(_, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({}));
+        if (data) dispatch(api.util.upsertQueryData("getSello", undefined, data));
+      },
+    }),
+    getEtiquetas: b.query({ query: () => "/api/etiquetas", providesTags: ["Etiqueta"] }),
+    agregarAHoja: b.mutation({
+      query: (ids) => ({ url: "/api/etiquetas/hoja", method: "POST", body: { ids } }),
+      onQueryStarted: guardarEtiquetas,
+    }),
+    quitarDeHoja: b.mutation({
+      query: (idLibro) => ({ url: `/api/etiquetas/hoja/${idLibro}`, method: "DELETE" }),
+      onQueryStarted: guardarEtiquetas,
+    }),
+    marcarImpresas: b.mutation({
+      query: (ids) => ({ url: "/api/etiquetas/impresas", method: "POST", body: { ids } }),
+      onQueryStarted: guardarEtiquetas,
+    }),
   }),
 });
+
+/** La respuesta de la hoja es la lista completa: reemplaza la caché (si falló, se vuelve a pedir). */
+async function guardarEtiquetas(_, { dispatch, queryFulfilled }) {
+  try {
+    const { data } = await queryFulfilled;
+    dispatch(api.util.upsertQueryData("getEtiquetas", undefined, data));
+  } catch {
+    dispatch(api.util.invalidateTags(["Etiqueta"]));
+  }
+}
 
 export const {
   useGetPerfilesQuery, useGetLibrosQuery, useGetBibliotecasQuery, useGetAutoresQuery, useGetEditorialesQuery,
@@ -114,4 +148,6 @@ export const {
   useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useSacarLibroMutation,
   useDevolverLibroMutation, useBorrarLibroMutation,
   useCrearBibliotecaMutation, useActualizarBibliotecaMutation, useBorrarBibliotecaMutation,
+  useGetSelloQuery, useGuardarSelloMutation, useGetEtiquetasQuery,
+  useAgregarAHojaMutation, useQuitarDeHojaMutation, useMarcarImpresasMutation,
 } = api;

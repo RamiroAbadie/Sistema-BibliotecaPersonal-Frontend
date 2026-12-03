@@ -71,3 +71,25 @@ export function saveLastShelf(idUbicacion) {
     // ignorar
   }
 }
+
+// ── Opciones de impresión de etiquetas QR ────────────────────────────────────
+// Por dispositivo: dependen de la impresora y el papel que haya a mano.
+
+const ETIQUETAS_KEY = "biblioteca.etiquetas.v1";
+
+export function loadOpcionesEtiquetas() {
+  try {
+    const o = JSON.parse(localStorage.getItem(ETIQUETAS_KEY));
+    return o && typeof o === "object" ? o : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveOpcionesEtiquetas(opciones) {
+  try {
+    localStorage.setItem(ETIQUETAS_KEY, JSON.stringify(opciones));
+  } catch {
+    // ignorar
+  }
+}

@@ -3,6 +3,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { Box, Button, ButtonBase, Stack, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import ShelvesIcon from "@mui/icons-material/Shelves";
+import QrCode2Icon from "@mui/icons-material/QrCode2";
 import { useGetBibliotecasQuery, useGetLibrosQuery } from "../api/api";
 import { toApiError } from "../api/errors";
 import BibliotecaDialog from "../components/BibliotecaDialog";
@@ -25,7 +26,10 @@ export default function ShelvesView() {
           <Typography variant="h1">Estantes</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>Los muebles de la casa y qué hay en cada estante.</Typography>
         </Box>
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setCreando(true)}>Nueva biblioteca</Button>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+          <Button startIcon={<QrCode2Icon />} component={RouterLink} to="/etiquetas">Etiquetas QR</Button>
+          <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setCreando(true)}>Nueva biblioteca</Button>
+        </Stack>
       </Box>
 
       {bibliotecas.isLoading ? (

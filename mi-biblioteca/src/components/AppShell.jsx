@@ -72,7 +72,7 @@ const NAV = [
 
 function section(pathname) {
   if (pathname.startsWith("/agregar")) return "/agregar";
-  if (pathname.startsWith("/estantes")) return "/estantes";
+  if (pathname.startsWith("/estantes") || pathname.startsWith("/etiquetas")) return "/estantes";
   if (pathname.startsWith("/actividad")) return "/actividad";
   return "/";
 }
