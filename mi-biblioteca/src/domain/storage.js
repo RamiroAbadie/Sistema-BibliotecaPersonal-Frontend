@@ -93,3 +93,27 @@ export function saveOpcionesEtiquetas(opciones) {
     // ignorar
   }
 }
+
+// ── Listas abiertas en la vista de un mueble ─────────────────────────────────
+// Al entrar se ve solo el estante dibujado; la lista de texto se despliega a
+// pedido. Las que se abrieron siguen abiertas al volver de la ficha de un libro
+// (en sessionStorage: por pestaña, se olvidan al cerrar el navegador).
+
+const LISTAS_KEY = "biblioteca.listasAbiertas.v1";
+
+export function loadListasAbiertas() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(LISTAS_KEY));
+    return Array.isArray(v) ? v.filter(Number.isInteger) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveListasAbiertas(ids) {
+  try {
+    sessionStorage.setItem(LISTAS_KEY, JSON.stringify(ids));
+  } catch {
+    // sin storage: se recuerdan solo mientras dura la pantalla
+  }
+}

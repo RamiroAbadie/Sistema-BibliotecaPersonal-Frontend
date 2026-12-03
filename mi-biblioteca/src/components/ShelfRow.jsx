@@ -40,7 +40,7 @@ const grosorAcostado = (l) => Math.max(18, Math.round(22 * spineWidth(l.paginas)
  * Enter) abre una tarjeta con el título, dónde está y las acciones; con el
  * mouse, además, el título aparece al pasar por encima. Los libros que están
  * afuera dejan su hueco marcado. Si no entran todos, la fila se desliza (la
- * lista de texto de abajo los muestra todos igual).
+ * lista de texto, que se despliega debajo, los muestra todos igual).
  *
  * En una mesa o una pila los libros están acostados, unos sobre otros, y el
  * título se lee derecho. El fondo y la tabla toman el color del mueble.

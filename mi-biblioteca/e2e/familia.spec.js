@@ -222,6 +222,10 @@ test("estante lleno: todos los libros se encuentran", async ({ page, request }, 
   await page.goto(`/estantes/${lleno.idBiblioteca}`);
   const fila = page.getByRole("list", { name: "Lomos del estante 1" });
   await expect(fila.getByRole("listitem")).toHaveCount(42);
+  // Al entrar se ve solo el estante dibujado: la lista de texto está plegada
+  const verLista = page.getByRole("button", { name: "Ver en lista (42 libros)" });
+  await expect(verLista).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("link", { name: new RegExp(titulos[0]) })).toBeHidden();
   await shot(page, info, "f08-estante-lleno");
   // El último lomo se alcanza (la fila se desliza) y se puede abrir
   const ultimo = fila.getByRole("button", { name: new RegExp(`^${titulos.at(-1)}`) });
@@ -231,11 +235,19 @@ test("estante lleno: todos los libros se encuentran", async ({ page, request }, 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(titulos.at(-1));
   await page.waitForTimeout(700); // termina la animación de salida del estante
   await shot(page, info, "f09-ficha-con-paginas");
-  // Y en texto, con la lista del estante
+  // Y en texto, desplegando la lista del estante
   await page.goBack();
+  await verLista.click();
+  await expect(page.getByRole("button", { name: "Ocultar la lista" })).toHaveAttribute("aria-expanded", "true");
   for (const t of [titulos[0], titulos[20], titulos.at(-1)]) {
     await expect(page.getByRole("link", { name: new RegExp(t) })).toBeAttached();
   }
+  await expect(page.getByRole("link", { name: new RegExp(titulos[0]) })).toBeVisible();
+  // Abierta, sigue abierta al volver de la ficha de un libro
+  await page.getByRole("link", { name: new RegExp(titulos[0]) }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(titulos[0]);
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Ocultar la lista" })).toBeVisible();
 });
 
 test("ficha de un libro sin páginas: grosor neutro", async ({ page, request }, info) => {
