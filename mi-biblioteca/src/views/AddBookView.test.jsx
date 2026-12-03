@@ -3,9 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
-import { configureStore } from "@reduxjs/toolkit";
 import { ThemeProvider } from "@mui/material";
-import { api } from "../api/api";
+import { makeStore } from "../store";
 import { theme } from "../theme";
 import AppRoutes from "../routes";
 
@@ -27,7 +26,9 @@ const CATALOGOS = {
   "/api/libros": [],
   "/api/config": { analisisFotoDisponible: true, fotoMaxBytes: 8388608, historialFotos: 10 },
   "/api/libros/analisis-foto": { enCurso: 0, analisis: [] },
+  "/api/perfiles": [{ idUsuario: 3, nombre: "Luli", avatar: "luna", orden: 1 }],
 };
+const LULI = { idUsuario: 3, nombre: "Luli", avatar: "luna" };
 const BORRADOR = {
   titulo: "Cien anios de soledad", paginas: 471, paginasFuente: "INTERNET",
   autores: [
@@ -44,6 +45,7 @@ let respuestaGuardado;
 let respuestaAnalisis;
 let analisisPedidos; // [{ forzar }] por cada POST de análisis
 let borrados;
+let perfilesEnviados; // header X-Perfil-Id de cada alta
 
 function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -53,6 +55,7 @@ beforeEach(() => {
   posts = [];
   analisisPedidos = [];
   borrados = [];
+  perfilesEnviados = [];
   CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 0, analisis: [] };
   respuestaGuardado = () => json(201, { idLibro: 99, titulo: "Cien años de soledad", autores: [], editoriales: [], generos: [], ubicacion: { idUbicacion: 112, estante: 2, idBiblioteca: 1, biblioteca: "Ramiro #1" } });
   respuestaAnalisis = () => json(200, BORRADOR);
@@ -84,6 +87,7 @@ beforeEach(() => {
     }
     if (req.method === "POST" && path === "/api/libros") {
       posts.push(await req.json());
+      perfilesEnviados.push(req.headers.get("X-Perfil-Id"));
       return respuestaGuardado();
     }
     return json(404, { status: 404, code: "NO_ENCONTRADO", message: "No encontrado" });
@@ -94,8 +98,8 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-function renderApp(path = "/agregar") {
-  const store = configureStore({ reducer: { [api.reducerPath]: api.reducer }, middleware: (g) => g().concat(api.middleware) });
+function renderApp(path = "/agregar", perfil = LULI) {
+  const store = makeStore({ sesion: { perfil, aviso: null } });
   return render(
     <Provider store={store}>
       <ThemeProvider theme={theme}>
@@ -155,6 +159,8 @@ describe("Alta desde foto", () => {
     const guardar = screen.getByRole("button", { name: "Guardar libro" });
     await user.dblClick(guardar);
     await waitFor(() => expect(posts).toHaveLength(1));
+    // El alta va a nombre del perfil elegido
+    expect(perfilesEnviados).toEqual(["3"]);
 
     expect(posts[0]).toEqual({
       titulo: "Cien años de soledad",

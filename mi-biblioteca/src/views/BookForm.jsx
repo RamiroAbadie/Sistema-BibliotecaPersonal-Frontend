@@ -16,7 +16,7 @@ const FIELD_IDS = { titulo: "campo-titulo", autores: "campo-autores", editoriale
  */
 export default function BookForm({
   form, onChange, errors, showErrors, focusToken, catalogs, saving, apiError, submitLabel = "Guardar libro",
-  onSubmit, onCancel, detectados = {}, lastUsedId, onCreateBiblioteca, top,
+  onSubmit, onCancel, detectados = {}, lastUsedId, onCreateBiblioteca, top, ubicacionBloqueada,
 }) {
   const visibles = showErrors ? errors : {};
   const summaryRef = useRef(null);
@@ -114,7 +114,10 @@ export default function BookForm({
           />
         </Section>
 
-        <Section titulo="¿Dónde va?" subtitulo="Elegí la biblioteca y el estante donde vas a guardar el libro.">
+        <Section titulo="¿Dónde va?" subtitulo={ubicacionBloqueada ? null : "Elegí la biblioteca y el estante donde vas a guardar el libro."}>
+          {ubicacionBloqueada ? (
+            <Alert severity="info" id={FIELD_IDS.ubicacionId} tabIndex={-1}>{ubicacionBloqueada}</Alert>
+          ) : (
           <ShelfPicker
             id={FIELD_IDS.ubicacionId}
             bibliotecas={catalogs.bibliotecas}
@@ -124,6 +127,7 @@ export default function BookForm({
             lastUsedId={lastUsedId}
             onCreateBiblioteca={onCreateBiblioteca}
           />
+          )}
         </Section>
 
         {/* Barra de acciones: fija abajo en el celular, al alcance del pulgar */}

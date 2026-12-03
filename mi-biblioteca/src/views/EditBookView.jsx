@@ -1,12 +1,15 @@
 import { useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
-import { Box, Button, Typography } from "@mui/material";
+import { useSelector } from "react-redux";
+import { Alert, Box, Button, Typography } from "@mui/material";
 import { useActualizarLibroMutation, useGetLibrosQuery } from "../api/api";
 import { toApiError } from "../api/errors";
 import { useCatalogs } from "../api/useCatalogs";
 import BibliotecaDialog from "../components/BibliotecaDialog";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { fromLibro, toPayload, validate } from "../domain/bookForm";
+import { estaAfuera, estadoTexto, lugarTexto } from "../domain/estado";
+import { selectPerfil } from "../sesion";
 import BookForm from "./BookForm";
 
 export default function EditBookView() {
@@ -26,8 +29,15 @@ export default function EditBookView() {
 
 function Editor({ libro, catalogs }) {
   const navigate = useNavigate();
+  const perfil = useSelector(selectPerfil);
   // La edición parte de los IDs que devuelve la API (no se reconstruye por nombre)
   const [form, setForm] = useState(() => fromLibro(libro));
+  // Versión del libro al abrir el formulario: si mientras tanto alguien lo
+  // movió, lo sacó o lo devolvió, el servidor no deja que esta edición cambie
+  // la ubicación con datos viejos (y se ofrece tomar la ubicación actual).
+  const [base, setBase] = useState({ version: libro.version, ubicacionId: libro.ubicacion?.idUbicacion });
+  const afuera = estaAfuera(libro);
+  const ubicacionCambio = !afuera && libro.ubicacion?.idUbicacion !== base.ubicacionId;
   const [showErrors, setShowErrors] = useState(false);
   const [focusToken, setFocusToken] = useState(0);
   const [serverErrors, setServerErrors] = useState({});
@@ -47,7 +57,10 @@ function Editor({ libro, catalogs }) {
     enviando.current = true;
     setApiError(null);
     try {
-      await actualizar({ id: libro.idLibro, body: toPayload(form) }).unwrap();
+      const body = { ...toPayload(form), version: base.version };
+      // Afuera, la ubicación no se edita: se manda la habitual tal cual
+      if (afuera) body.ubicacionId = libro.ubicacion.idUbicacion;
+      await actualizar({ id: libro.idLibro, body }).unwrap();
       navigate(`/libros/${libro.idLibro}`, { replace: true, state: { aviso: "Cambios guardados" } });
     } catch (err) {
       const e = toApiError(err);
@@ -76,6 +89,21 @@ function Editor({ libro, catalogs }) {
         onSubmit={guardar}
         onCancel={() => navigate(`/libros/${libro.idLibro}`)}
         onCreateBiblioteca={() => setCreandoBiblioteca(true)}
+        ubicacionBloqueada={afuera
+          ? `${estadoTexto(libro, perfil)}. Su estante habitual (${lugarTexto(libro.ubicacion)}) se cambia al devolverlo: desde la ficha, «Devolver al estante».`
+          : null}
+        top={ubicacionCambio && (
+          <Alert
+            severity="warning"
+            action={(
+              <Button color="inherit" onClick={() => { setForm((f) => ({ ...f, ubicacionId: libro.ubicacion.idUbicacion })); setBase({ version: libro.version, ubicacionId: libro.ubicacion.idUbicacion }); setApiError(null); }}>
+                Usar la ubicación actual
+              </Button>
+            )}
+          >
+            Mientras editabas, alguien cambió dónde está este libro: ahora está en {lugarTexto(libro.ubicacion)}. Para guardar, revisá la ubicación.
+          </Alert>
+        )}
       />
       <BibliotecaDialog open={creandoBiblioteca} onClose={() => setCreandoBiblioteca(false)} />
     </Box>

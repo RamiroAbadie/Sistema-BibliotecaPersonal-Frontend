@@ -1,7 +1,5 @@
 import { expect, test } from "@playwright/test";
-
-const SHOTS = process.env.SCREENSHOT_DIR ?? "test-results/screenshots";
-const shot = (page, info, name) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${name}.png`, fullPage: true });
+import { comoPerfil, shot } from "./apoyo";
 
 async function contar(request) {
   const [libros, autores, editoriales, generos, paises] = await Promise.all(
@@ -25,6 +23,9 @@ async function jpeg(page) {
 }
 
 test.describe.configure({ mode: "serial" });
+
+// Todos estos recorridos los hace Ramiro (el selector y los demás perfiles: familia.spec.js)
+test.beforeEach(async ({ page }) => { await comoPerfil(page, "Ramiro"); });
 
 test("crear una biblioteca desde la app (base vacía)", async ({ page }, info) => {
   await page.goto("/estantes");
@@ -77,7 +78,8 @@ test("alta desde foto: revisar, corregir, ubicar y guardar", async ({ page, requ
   if (await editorialNueva.isVisible()) {
     await page.getByRole("combobox", { name: "País" }).last().fill("Argentina");
   }
-  await page.getByRole("button", { name: /Cuentos cortos/ }).click();
+  // Los géneros sugeridos (de la lista fija) ya vienen elegidos
+  await expect(page.getByRole("group", { name: "Géneros" }).getByRole("button", { name: "Cuentos" })).toBeVisible();
   await shot(page, info, "03-formulario-desde-foto");
 
   // Sin ubicación no deja guardar y explica por qué
@@ -101,7 +103,7 @@ test("alta desde foto: revisar, corregir, ubicar y guardar", async ({ page, requ
   const guardado = libros.find((l) => l.titulo === `El Aleph (${info.project.name})`);
   expect(guardado).toMatchObject({ paginas: 146, ubicacion: { estante: 2, biblioteca: `Living ${info.project.name}` } });
   expect(guardado.autores.map((a) => a.nombre)).toEqual(["Jorge Luis Borges"]);
-  expect(guardado.generos.map((g) => g.descripcion)).toContain("Cuentos cortos");
+  expect(guardado.generos.map((g) => g.descripcion)).toContain("Cuentos");
 
   // Recargar una ruta profunda funciona (fallback de nginx a index.html)
   await page.reload();
@@ -150,7 +152,7 @@ test("navegación por teclado: saltar al contenido y buscar", async ({ page }, i
 test("sin scroll horizontal en ninguna pantalla", async ({ page, request }) => {
   const [libro] = await (await request.get("/api/libros")).json();
   const [biblioteca] = await (await request.get("/api/bibliotecas")).json();
-  for (const ruta of ["/", "/agregar", "/estantes", `/estantes/${biblioteca.idBiblioteca}`, `/libros/${libro.idLibro}`, `/libros/${libro.idLibro}/editar`]) {
+  for (const ruta of ["/", "/perfiles", "/actividad", "/agregar", "/estantes", `/estantes/${biblioteca.idBiblioteca}`, `/libros/${libro.idLibro}`, `/libros/${libro.idLibro}/editar`]) {
     await page.goto(ruta);
     await page.waitForLoadState("networkidle");
     const { scroll, ancho } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, ancho: document.documentElement.clientWidth }));

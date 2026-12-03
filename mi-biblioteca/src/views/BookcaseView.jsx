@@ -11,9 +11,12 @@ import BibliotecaDialog from "../components/BibliotecaDialog";
 import BookcaseDiagram from "../components/BookcaseDiagram";
 import BookListItem from "../components/BookListItem";
 import ConfirmDialog from "../components/ConfirmDialog";
+import ShelfRow from "../components/ShelfRow";
+import { entrada, pulso } from "../components/motion";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { compareText, plural } from "../domain/text";
 import { groupByShelf } from "../domain/location";
+import { estaAfuera } from "../domain/estado";
 
 export default function BookcaseView() {
   const { id } = useParams();
@@ -65,6 +68,7 @@ export default function BookcaseView() {
           <Typography variant="h1" sx={{ wordBreak: "break-word" }}>{biblioteca.nombre}</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
             {plural(biblioteca.estantes.length, "estante")} · {plural(biblioteca.cantidadLibros, "libro")}
+            {biblioteca.cantidadFuera > 0 ? ` · ${biblioteca.cantidadFuera} fuera del estante` : ""}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
@@ -75,10 +79,10 @@ export default function BookcaseView() {
 
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 4 }}>
-          <Box sx={{ position: { md: "sticky" }, top: { md: 92 }, maxWidth: { xs: 260, md: "none" }, mx: { xs: "auto", md: 0 } }}>
+          <Box sx={{ position: { md: "sticky" }, top: { md: 92 }, maxWidth: { xs: 260, md: "none" }, mx: { xs: "auto", md: 0 }, ...entrada(1) }}>
             <BookcaseDiagram biblioteca={biblioteca} booksByShelf={porEstante} highlightId={activoId} onSelect={irA} size={estantes.length > 8 ? "md" : "lg"} />
             <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1, textAlign: "center" }}>
-              Tocá un estante para ir a sus libros. El 1 es el de abajo.
+              Tocá un estante para ir a sus libros. El 1 es el de abajo.<br />Tocá un lomo para ver el libro.
             </Typography>
           </Box>
         </Grid>
@@ -86,16 +90,21 @@ export default function BookcaseView() {
           <Stack spacing={3}>
             {estantes.map((s) => {
               const lista = [...(porEstante[s.idUbicacion] ?? [])].sort((a, b) => compareText(a.titulo, b.titulo));
+              const fuera = lista.filter(estaAfuera).length;
               return (
                 <Box component="section" key={s.idUbicacion} id={`estante-${s.estante}`} tabIndex={-1} aria-labelledby={`t-estante-${s.estante}`} sx={{ scrollMarginTop: 96, outline: "none" }}>
-                  <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, borderBottom: "4px solid", borderColor: activo === s.estante ? "primary.main" : "madera.main", pb: 0.75, mb: 1.5 }}>
+                  <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, borderBottom: "4px solid", borderColor: activo === s.estante ? "primary.main" : "madera.main", pb: 0.75, mb: 1.5, transition: "border-color .4s" }}>
                     <Typography id={`t-estante-${s.estante}`} variant="h3" component="h2">
                       Estante {s.estante}
                     </Typography>
                     <Typography color="text.secondary">
                       {s.estante === estantes.length && estantes.length > 1 ? "arriba · " : s.estante === 1 && estantes.length > 1 ? "abajo · " : ""}
-                      {plural(lista.length, "libro")}
+                      {plural(lista.length - fuera, "libro")}{fuera > 0 ? ` · ${fuera} fuera del estante` : ""}
                     </Typography>
+                  </Box>
+                  {/* El estante al que se llegó (desde la ficha o tocándolo en el mueble) late para ubicarlo */}
+                  <Box sx={{ mb: 1.5, borderRadius: "8px 8px 4px 4px", ...(activo === s.estante ? pulso : {}) }}>
+                    <ShelfRow estante={s.estante} libros={lista} />
                   </Box>
                   {lista.length ? (
                     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 1, gridTemplateColumns: "minmax(0, 1fr)" }}>

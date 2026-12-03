@@ -1,6 +1,6 @@
 # 📚 Sistema de Biblioteca Personal y Familiar: frontend
 
-Aplicación web para saber **qué libros hay en la casa y en qué biblioteca y estante está cada uno**. Se usa desde el celular o la compu, dentro de la red de la casa y sin login.
+Aplicación web para saber **qué libros hay en la casa, en qué biblioteca y estante está cada uno y quién lo tiene si no está**. Se usa desde el celular o la compu, dentro de la red de la casa, sin contraseñas: cada uno elige su perfil.
 
 El código está en [`mi-biblioteca/`](mi-biblioteca). El backend y el `docker-compose.yml` de todo el sistema están en el repo hermano [Sistema-BibliotecaPersonal-Backend](../Sistema-BibliotecaPersonal-Backend).
 
@@ -8,9 +8,12 @@ El código está en [`mi-biblioteca/`](mi-biblioteca). El backend y el `docker-c
 
 ## 🏠 Qué se puede hacer
 
-- **Buscar** por título, autor, editorial o género (ignora acentos y mayúsculas) y filtrar por biblioteca y género. Cada resultado muestra dónde está: «Ramiro #1 · Estante 2».
-- **Ficha del libro**: arriba, *dónde está*, con un dibujo del mueble y el estante marcado («Estante 2 de 6, contando desde abajo»). Debajo, los datos y los otros libros de ese estante. Se puede editar, cambiar de estante o eliminar.
-- **Estantes**: cada mueble dibujado con lo que tiene cada estante. Al tocar un estante se va a sus libros. Se pueden crear, renombrar y agrandar bibliotecas.
+- **¿Quién está usando la biblioteca?**: al abrirla se elige un perfil de la casa (los perfiles se cargan en el `.env` del backend, ver «Perfiles de la casa» en su README). La elección dura lo que la pestaña; arriba se ve el perfil activo con «Cambiar de perfil». Un enlace directo a un libro pide el perfil y después lo abre.
+- **Buscar** por título, autor, editorial, género o quién lo tiene (ignora acentos y mayúsculas) y filtrar por biblioteca, género y estado («En su estante» / «Fuera del estante»). Cada resultado dice dónde está: «Biblioteca del living · Estante 2», o «Lo está leyendo Luli · Estante habitual: Biblioteca del living, estante 2».
+- **Ficha del libro**: el libro dibujado con volumen (tapa, lomo y canto, más grueso cuanto más páginas tiene) y *dónde está*, con el mueble y el estante marcado («Estante 2 de 6, contando desde abajo»). Acciones: **Lo estoy leyendo**, **Fuera del estante** (con quién lo tiene), **Cambiar de estante** y, si está afuera, **Devolver al estante** (al habitual o a otro, que pasa a ser el habitual). Abajo, el historial: «Ramiro movió Rayuela del estante 2 al estante 4».
+- **Estantes**: cada mueble dibujado con lo que tiene cada estante. En la vista de un mueble, cada estante muestra sus lomos: tocar uno abre una tarjeta con el libro, dónde está, «Abrir ficha» y «Lo estoy leyendo». Los libros que están afuera dejan su hueco marcado. Debajo de cada estante está la lista en texto, para encontrar todo aunque el estante esté lleno. Se pueden crear, renombrar y agrandar bibliotecas.
+- **Actividad**: qué libros están fuera del estante y con quién, y lo último que pasó en la casa. Se actualiza sola, y todas las pantallas se ponen al día al volver a la pestaña o recuperar la red.
+- **Si dos personas hacen lo mismo a la vez** (sacar el mismo libro, devolverlo dos veces, editar uno que alguien acaba de mover), gana la primera y la otra ve un aviso con quién lo tiene o dónde quedó, y la pantalla se actualiza.
 - **Agregar libro**, desde una foto o a mano, en el mismo flujo:
   1. «Sacar foto» (abre la cámara del celular) o «Elegir una imagen» → vista previa → **Analizar foto**.
   2. Se abre el mismo formulario del alta manual, precargado. Todo es editable. Si la foto dice un nombre parecido a uno que ya existe (o hay dos iguales), se elige cuál es o se marca como nuevo. Los autores o editoriales nuevos piden sus datos ahí mismo.
@@ -23,6 +26,7 @@ El código está en [`mi-biblioteca/`](mi-biblioteca). El backend y el `docker-c
 - Tipografías empaquetadas, sin depender de internet: **Fraunces** para títulos, con carácter de libro, y **Atkinson Hyperlegible Next** para el texto, diseñada para la máxima legibilidad.
 - Paleta de papel, tinta y tela de encuadernación, con modo oscuro automático. Contrastes AA o superiores en ambos modos.
 - Celular primero: barra inferior con «Agregar» al centro, botones de 44 px como mínimo, campos de 16 px (sin zoom en iOS), barra de guardado fija abajo en el formulario y sin scroll horizontal.
+- Volumen hecho con CSS (sin imágenes ni librerías 3D): el libro de la ficha, los lomos con luz y sombra, el fondo de estantería del selector de perfiles. Las transiciones son cortas y no bloquean nada. Con «reducir movimiento» del sistema no se anima nada.
 - Accesible: enlace «Saltar al contenido», foco visible, radios nativos para elegir el estante, errores por campo con un resumen que enlaza a cada uno, y estados de carga, vacío y error en todas las pantallas.
 
 ---
@@ -59,31 +63,35 @@ En desarrollo, Vite hace de proxy de `/api` a `http://localhost:8080`. Para usar
 | Comando | Qué hace |
 |---|---|
 | `npm run lint` | ESLint |
-| `npm test` | Tests unitarios y de componentes (Vitest + Testing Library): reglas de validación, borrador de la foto, alta por foto y manual con el backend simulado |
+| `npm test` | Tests unitarios y de componentes (Vitest + Testing Library): reglas de validación, textos de estado e historial, borrador de la foto, alta por foto y manual, selector de perfiles (enlace directo, sin perfiles, perfil borrado, cambio de perfil) y ficha (quién lo tiene, devolución, conflicto) con el backend simulado |
 | `npm run build` | Build de producción en `dist/` |
 | `npm run test:e2e` | Recorridos end-to-end con Playwright, en celular (Pixel 7) y escritorio |
 
-**Los e2e crean datos**: correlos contra un stack aparte con el OpenAI falso, nunca contra tu biblioteca:
+**Los e2e crean datos**: correlos contra un stack aparte y vacío, con el OpenAI falso y cuatro perfiles de prueba, nunca contra tu biblioteca:
 
 ```bash
 # desde el repo del backend, con un .env de prueba:
-COMPOSE_PROJECT_NAME=biblioteca-e2e APP_PORT=8086 DB_HOST_PORT=3318 \
+PERFILES=Ramiro,Luli,Alejandro,Teresa COMPOSE_PROJECT_NAME=biblioteca-e2e APP_PORT=8086 DB_HOST_PORT=3318 \
   docker compose -f docker-compose.yml -f docker-compose.openai-mock.yml up -d --build --wait
 # desde mi-biblioteca/:
 npx playwright install chromium   # la primera vez
-E2E_BASE_URL=http://localhost:8086 npm run test:e2e
+E2E_BASE_URL=http://localhost:8086 E2E_DB_CONTAINER=biblioteca-e2e-db-1 npm run test:e2e
+# capturas para revisar: test-results/screenshots/
 # al terminar, borrar el stack de prueba y sus datos:
 COMPOSE_PROJECT_NAME=biblioteca-e2e docker compose -f docker-compose.yml -f docker-compose.openai-mock.yml down -v
 ```
+
+`e2e/recorridos.spec.js` cubre las cargas por foto y manual, la búsqueda, mover y la navegación. `e2e/familia.spec.js` cubre el selector y el recorrido con perfiles en navegadores separados: Ramiro mueve, Luli lo saca desde el lomo, Alejandro lo busca y ve el historial, Teresa lo devuelve. También la devolución a otro estante, dos salidas simultáneas, un estante lleno, una ficha sin páginas (necesita `E2E_DB_CONTAINER`) y el modo de movimiento reducido. Los recorridos esperan una base vacía: antes de repetirlos, hacé `down -v` y volvé a levantar el stack.
 
 ### Estructura
 
 ```
 mi-biblioteca/src/
-├── api/          RTK Query (api.js), errores, subida de la foto, catálogos
-├── domain/       Lógica pura y testeada: formulario y validación (bookForm.js), texto, ubicaciones, storage
-├── components/   AppShell, EntityField (autores/editoriales/géneros), ShelfPicker, BookcaseDiagram, diálogos…
-├── views/        Libros (Home), Ficha, Agregar, Editar, Estantes, Biblioteca
+├── api/          RTK Query (api.js, con el header X-Perfil-Id), operaciones sin duplicados (useOperacion), perfil, errores, foto
+├── domain/       Lógica pura y testeada: formulario y validación (bookForm.js), estado y eventos (estado.js), lomos, texto, storage
+├── components/   AppShell, RequirePerfil, ProfileAvatar, Book3D, ShelfRow, BookcaseDiagram, BookHistory, diálogos (mover, sacar, devolver)…
+├── views/        Perfiles, Libros (Home), Ficha, Agregar, Editar, Estantes, Biblioteca, Actividad
+├── sesion.js     Perfil activo (sessionStorage)
 ├── theme.js      Identidad visual (MUI, modo claro/oscuro)
 └── routes.jsx
 ```

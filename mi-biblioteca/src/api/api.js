@@ -1,16 +1,47 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { perfilCerrado } from "../sesion";
 
 // Rutas relativas: el frontend y la API comparten origen (nginx en Docker,
 // proxy de Vite en desarrollo). VITE_API_BASE_URL queda como escape opcional.
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
 
 const CATALOGOS = ["Autor", "Editorial", "Genero", "Pais"];
+// Todo lo que cambia cuando un libro se mueve, sale o vuelve
+const FISICO = ["Libro", "Biblioteca", "Actividad"];
+
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl,
+  timeout: 20000,
+  // Quién hace cada operación: el perfil elegido al entrar. El backend lo
+  // valida en todo lo que registra actividad.
+  prepareHeaders: (headers, { getState }) => {
+    const perfil = getState().sesion?.perfil;
+    if (perfil) headers.set("X-Perfil-Id", String(perfil.idUsuario));
+    return headers;
+  },
+});
+
+/** Si el servidor dice que el perfil activo ya no existe, se vuelve al selector con un aviso. */
+const baseQuery = async (args, apiCtx, extra) => {
+  const result = await rawBaseQuery(args, apiCtx, extra);
+  if (result.error?.data?.code === "PERFIL_INEXISTENTE") {
+    const nombre = apiCtx.getState().sesion?.perfil?.nombre;
+    apiCtx.dispatch(perfilCerrado(nombre
+      ? `El perfil «${nombre}» ya no existe. Elegí quién está usando la biblioteca.`
+      : "Ese perfil ya no existe. Elegí quién está usando la biblioteca."));
+  }
+  return result;
+};
 
 export const api = createApi({
   reducerPath: "api",
-  baseQuery: fetchBaseQuery({ baseUrl, timeout: 20000 }),
-  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config", "AnalisisFoto"],
+  baseQuery,
+  // Al volver a la pestaña o recuperar la red se actualiza lo que está en pantalla
+  refetchOnFocus: true,
+  refetchOnReconnect: true,
+  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config", "AnalisisFoto", "Perfil", "Actividad"],
   endpoints: (b) => ({
+    getPerfiles:    b.query({ query: () => "/api/perfiles", providesTags: ["Perfil"] }),
     getLibros:      b.query({ query: () => "/api/libros", providesTags: ["Libro"] }),
     getBibliotecas: b.query({ query: () => "/api/bibliotecas", providesTags: ["Biblioteca"] }),
     getAutores:     b.query({ query: () => "/api/autores", providesTags: ["Autor"] }),
@@ -18,6 +49,10 @@ export const api = createApi({
     getGeneros:     b.query({ query: () => "/api/generos", providesTags: ["Genero"] }),
     getPaises:      b.query({ query: () => "/api/paises", providesTags: ["Pais"] }),
     getConfig:      b.query({ query: () => "/api/config", providesTags: ["Config"] }),
+
+    // Historial de un libro y actividad de toda la casa
+    getEventosLibro: b.query({ query: (id) => `/api/libros/${id}/eventos`, providesTags: ["Actividad"] }),
+    getActividad:    b.query({ query: (limite = 60) => `/api/actividad?limite=${limite}`, providesTags: ["Actividad"] }),
 
     // Historial de fotos analizadas: retomar una carga sin volver a pagar la IA
     getAnalisisRecientes: b.query({ query: () => "/api/libros/analisis-foto", providesTags: ["AnalisisFoto"] }),
@@ -27,22 +62,34 @@ export const api = createApi({
       invalidatesTags: ["AnalisisFoto"],
     }),
 
+    // Las mutaciones invalidan también cuando fallan (RTK Query lo hace con
+    // los errores del servidor): ante un 409 se vuelve a pedir el estado real.
     // Guardar un libro puede crear autores/editoriales/géneros/países nuevos
     crearLibro: b.mutation({
       query: (body) => ({ url: "/api/libros", method: "POST", body }),
-      invalidatesTags: ["Libro", "Biblioteca", ...CATALOGOS],
+      invalidatesTags: [...FISICO, ...CATALOGOS],
     }),
     actualizarLibro: b.mutation({
       query: ({ id, body }) => ({ url: `/api/libros/${id}`, method: "PUT", body }),
-      invalidatesTags: ["Libro", "Biblioteca", ...CATALOGOS],
+      invalidatesTags: [...FISICO, ...CATALOGOS],
     }),
     moverLibro: b.mutation({
-      query: ({ id, ubicacionId }) => ({ url: `/api/libros/${id}/ubicacion`, method: "PATCH", body: { ubicacionId } }),
-      invalidatesTags: ["Libro", "Biblioteca"],
+      query: ({ id, ubicacionId, clientRequestId }) => ({ url: `/api/libros/${id}/ubicacion`, method: "PATCH", body: { ubicacionId, clientRequestId } }),
+      invalidatesTags: FISICO,
+    }),
+    /** modo: "LEYENDO" («Lo estoy leyendo») o "FUERA" (sale del estante sin leerlo). */
+    sacarLibro: b.mutation({
+      query: ({ id, modo, tenedorId, clientRequestId }) => ({ url: `/api/libros/${id}/salida`, method: "POST", body: { modo, tenedorId, clientRequestId } }),
+      invalidatesTags: FISICO,
+    }),
+    /** Sin ubicacionId vuelve a su estante habitual. */
+    devolverLibro: b.mutation({
+      query: ({ id, ubicacionId, clientRequestId }) => ({ url: `/api/libros/${id}/devolucion`, method: "POST", body: { ubicacionId, clientRequestId } }),
+      invalidatesTags: FISICO,
     }),
     borrarLibro: b.mutation({
       query: (id) => ({ url: `/api/libros/${id}`, method: "DELETE" }),
-      invalidatesTags: ["Libro", "Biblioteca"],
+      invalidatesTags: FISICO,
     }),
 
     crearBiblioteca: b.mutation({
@@ -61,9 +108,10 @@ export const api = createApi({
 });
 
 export const {
-  useGetLibrosQuery, useGetBibliotecasQuery, useGetAutoresQuery, useGetEditorialesQuery,
-  useGetGenerosQuery, useGetPaisesQuery, useGetConfigQuery,
+  useGetPerfilesQuery, useGetLibrosQuery, useGetBibliotecasQuery, useGetAutoresQuery, useGetEditorialesQuery,
+  useGetGenerosQuery, useGetPaisesQuery, useGetConfigQuery, useGetEventosLibroQuery, useGetActividadQuery,
   useGetAnalisisRecientesQuery, useLazyRetomarAnalisisQuery, useBorrarAnalisisMutation,
-  useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useBorrarLibroMutation,
+  useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useSacarLibroMutation,
+  useDevolverLibroMutation, useBorrarLibroMutation,
   useCrearBibliotecaMutation, useActualizarBibliotecaMutation, useBorrarBibliotecaMutation,
 } = api;

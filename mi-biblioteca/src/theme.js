@@ -1,4 +1,5 @@
 import { createTheme } from "@mui/material/styles";
+import { keyframes } from "@emotion/react";
 import "@fontsource-variable/fraunces";
 import "@fontsource-variable/atkinson-hyperlegible-next";
 
@@ -8,6 +9,16 @@ import "@fontsource-variable/atkinson-hyperlegible-next";
 // máxima legibilidad: la usa toda la familia, también desde el celular).
 // Las fuentes van empaquetadas: la app funciona sin internet.
 // Contrastes verificados (WCAG AA ≥ 4.5:1 para texto) en ambos modos.
+
+// Diálogos: crecen desde el centro (escritorio) o suben como una hoja (celular)
+const dialogoKf = keyframes`
+  from { opacity: 0; transform: translateY(10px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+`;
+const hojaQueSubeKf = keyframes`
+  from { transform: translateY(28px); }
+  to   { transform: none; }
+`;
 
 const serif = '"Fraunces Variable", Georgia, "Times New Roman", serif';
 const sans = '"Atkinson Hyperlegible Next Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -68,9 +79,32 @@ export const theme = createTheme({
     },
     MuiButton: {
       defaultProps: { disableElevation: true },
-      styleOverrides: { root: { borderRadius: 999, minHeight: 44, paddingInline: 18 }, sizeSmall: { minHeight: 36 } },
+      styleOverrides: {
+        root: {
+          borderRadius: 999, minHeight: 44, paddingInline: 18,
+          // Al tocarlo se hunde un poco: respuesta inmediata, también en el celular
+          transition: "background-color .25s, box-shadow .25s, border-color .25s, color .25s, transform .14s cubic-bezier(.2,.7,.2,1)",
+          "&:active:not(.Mui-disabled)": { transform: "scale(.965)" },
+          "& .MuiButton-startIcon, & .MuiButton-endIcon": { transition: "transform .25s cubic-bezier(.34,1.56,.64,1)" },
+          "@media (hover: hover)": { "&:hover .MuiButton-startIcon": { transform: "translateX(-1px) rotate(-8deg) scale(1.08)" } },
+        },
+        sizeSmall: { minHeight: 36 },
+      },
     },
-    MuiIconButton: { styleOverrides: { root: { minWidth: 44, minHeight: 44 } } },
+    MuiIconButton: {
+      styleOverrides: {
+        root: { minWidth: 44, minHeight: 44, transition: "background-color .2s, transform .14s", "&:active:not(.Mui-disabled)": { transform: "scale(.9)" } },
+      },
+    },
+    MuiFab: { styleOverrides: { root: { transition: "background-color .25s, box-shadow .25s, transform .14s", "&:active": { transform: "scale(.92)" } } } },
+    MuiDialog: {
+      styleOverrides: {
+        // El diálogo llega desde donde se lo espera: al centro, creciendo; en el celular (pantalla completa), subiendo
+        paper: { animation: `${dialogoKf} .26s cubic-bezier(.2,.7,.2,1) both` },
+        paperFullScreen: { animation: `${hojaQueSubeKf} .32s cubic-bezier(.2,.7,.2,1) both` },
+      },
+    },
+    MuiFormControlLabel: { styleOverrides: { root: { transition: "background-color .2s, border-color .2s, color .2s, box-shadow .2s" } } },
     MuiPaper: { defaultProps: { elevation: 0 } },
     MuiCard: {
       styleOverrides: { root: { border: "1px solid var(--mui-palette-divider)" } },
@@ -83,7 +117,12 @@ export const theme = createTheme({
         input: { fontSize: 16 },
       },
     },
-    MuiChip: { styleOverrides: { root: { fontWeight: 600 } } },
+    MuiChip: {
+      styleOverrides: {
+        root: { fontWeight: 600, transition: "background-color .2s, transform .18s cubic-bezier(.2,.7,.2,1), box-shadow .2s" },
+        clickable: { "@media (hover: hover)": { "&:hover": { transform: "translateY(-1px)" } }, "&:active": { transform: "scale(.95)" } },
+      },
+    },
     MuiAlert: { styleOverrides: { root: { borderRadius: 12, alignItems: "flex-start" } } },
     MuiTooltip: { defaultProps: { arrow: true } },
     MuiBottomNavigationAction: { styleOverrides: { label: { fontWeight: 700, fontSize: "0.8rem", "&.Mui-selected": { fontSize: "0.8rem" } } } },

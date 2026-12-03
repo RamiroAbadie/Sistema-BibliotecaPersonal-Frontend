@@ -1,3 +1,4 @@
+import { useSelector } from "react-redux";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -25,6 +26,7 @@ import { emptyForm, fromDraft, isDirty, toPayload, validate } from "../domain/bo
 import { newId } from "../domain/ids";
 import { loadDraft, loadLastShelf, saveDraft, saveLastShelf } from "../domain/storage";
 import { haceCuanto, matchesQuery } from "../domain/text";
+import { selectPerfil } from "../sesion";
 import BookForm from "./BookForm";
 
 function nuevaSesion(origen = "manual") {
@@ -43,7 +45,9 @@ export default function AddBookView() {
   const config = useGetConfigQuery();
   const fotoDisponible = config.data?.analisisFotoDisponible === true;
 
-  const recuperado = useMemo(() => loadDraft(), []);
+  // El borrador es de quien lo empezó: otro perfil en este dispositivo no lo continúa
+  const idPerfil = useSelector(selectPerfil)?.idUsuario;
+  const recuperado = useMemo(() => loadDraft(idPerfil), [idPerfil]);
   const [paso, setPaso] = useState(recuperado ? "formulario" : "inicio"); // inicio | foto | formulario
   const [sesion, setSesion] = useState(recuperado ?? nuevaSesion());
   // { file, url }: file es la elegida en este dispositivo; sin file, es una del historial
@@ -70,8 +74,8 @@ export default function AddBookView() {
 
   // El borrador sobrevive a una recarga o a cerrar la pestaña por error
   useEffect(() => {
-    if (paso === "formulario") saveDraft(sesion);
-  }, [paso, sesion]);
+    if (paso === "formulario") saveDraft(sesion, idPerfil);
+  }, [paso, sesion, idPerfil]);
 
   useEffect(() => () => {
     abortRef.current?.abort();
@@ -176,7 +180,7 @@ export default function AddBookView() {
       // reintentar devuelve el mismo libro en vez de duplicarlo
       const libro = await crearLibro(toPayload(sesion.form, sesion.clientRequestId)).unwrap();
       saveLastShelf(sesion.form.ubicacionId);
-      saveDraft(null);
+      saveDraft(null, idPerfil);
       navigate(`/libros/${libro.idLibro}`, { replace: true, state: { aviso: "Libro guardado" } });
     } catch (err) {
       const e = toApiError(err);
@@ -190,7 +194,7 @@ export default function AddBookView() {
   };
 
   const salir = () => {
-    saveDraft(null);
+    saveDraft(null, idPerfil);
     navigate("/");
   };
   const cancelar = () => (isDirty(sesion.form) ? setDescartando(true) : salir());
@@ -251,7 +255,7 @@ export default function AddBookView() {
             top={
               <Stack spacing={2}>
                 {recuperado && sesion === recuperado && (
-                  <Alert severity="info" role="status" action={<Button color="inherit" onClick={() => { saveDraft(null); setSesion(nuevaSesion()); setPaso("inicio"); }}>Descartar</Button>}>
+                  <Alert severity="info" role="status" action={<Button color="inherit" onClick={() => { saveDraft(null, idPerfil); setSesion(nuevaSesion()); setPaso("inicio"); }}>Descartar</Button>}>
                     Recuperamos el libro que estabas cargando.
                   </Alert>
                 )}

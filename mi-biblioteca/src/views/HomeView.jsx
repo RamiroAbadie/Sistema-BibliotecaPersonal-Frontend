@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import {
-  Box, Button, IconButton, InputAdornment, MenuItem, Stack, TextField, Typography, useMediaQuery,
+  Box, Button, IconButton, InputAdornment, Link, MenuItem, Stack, TextField, Typography, useMediaQuery,
 } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import CloseIcon from "@mui/icons-material/Close";
@@ -11,9 +11,11 @@ import SearchOffIcon from "@mui/icons-material/SearchOff";
 import { useGetBibliotecasQuery, useGetLibrosQuery } from "../api/api";
 import { toApiError } from "../api/errors";
 import BookListItem from "../components/BookListItem";
+import { entrada } from "../components/motion";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { compareText, matchesQuery, plural } from "../domain/text";
 import { autoresTexto } from "../domain/bookForm";
+import { estaAfuera } from "../domain/estado";
 
 const PAGE = 40;
 const ORDENES = {
@@ -23,8 +25,16 @@ const ORDENES = {
   recientes: { label: "Agregados recientemente", fn: (a, b) => b.idLibro - a.idLibro },
 };
 
+// Estado físico: en su estante o afuera (leyendo o fuera del estante)
+const ESTADOS = {
+  "": { label: "Todos", fn: () => true },
+  "en-estante": { label: "En su estante", fn: (l) => !estaAfuera(l) },
+  afuera: { label: "Fuera del estante", fn: estaAfuera },
+};
+
 function searchableText(l) {
-  return [l.titulo, autoresTexto(l), ...l.editoriales.map((e) => e.nombre), ...l.generos.map((g) => g.descripcion)].join(" ");
+  // Incluye a quién lo tiene: «luli» encuentra lo que está leyendo Luli
+  return [l.titulo, autoresTexto(l), ...l.editoriales.map((e) => e.nombre), ...l.generos.map((g) => g.descripcion), l.tenedor?.nombre].join(" ");
 }
 
 export default function HomeView() {
@@ -33,6 +43,7 @@ export default function HomeView() {
   const q = params.get("q") ?? "";
   const bibliotecaId = params.get("biblioteca") ?? "";
   const genero = params.get("genero") ?? "";
+  const estado = ESTADOS[params.get("estado")] ? params.get("estado") : "";
   const orden = ORDENES[params.get("orden")] ? params.get("orden") : "titulo";
   const [visibles, setVisibles] = useState(PAGE);
   const deferredQ = useDeferredValue(q);
@@ -56,12 +67,14 @@ export default function HomeView() {
     const lista = (libros.data ?? []).filter((l) =>
       matchesQuery(searchableText(l), deferredQ)
       && (!bibliotecaId || String(l.ubicacion?.idBiblioteca) === bibliotecaId)
-      && (!genero || l.generos.some((g) => g.descripcion === genero)));
+      && (!genero || l.generos.some((g) => g.descripcion === genero))
+      && ESTADOS[estado].fn(l));
     return lista.sort(ORDENES[orden].fn);
-  }, [libros.data, deferredQ, bibliotecaId, genero, orden]);
+  }, [libros.data, deferredQ, bibliotecaId, genero, estado, orden]);
 
   const total = libros.data?.length ?? 0;
-  const hayFiltros = Boolean(q || bibliotecaId || genero);
+  const afuera = useMemo(() => (libros.data ?? []).filter(estaAfuera).length, [libros.data]);
+  const hayFiltros = Boolean(q || bibliotecaId || genero || estado);
 
   return (
     <Stack spacing={{ xs: 2.5, md: 3 }}>
@@ -70,6 +83,14 @@ export default function HomeView() {
         {libros.isSuccess && bibliotecas.isSuccess && (
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
             {plural(total, "libro")} en {plural(bibliotecas.data.length, "biblioteca")}
+            {afuera > 0 && (
+              <>
+                {" · "}
+                <Link component="button" type="button" onClick={() => setParam("estado", "afuera")} sx={{ verticalAlign: "baseline", fontWeight: 700 }}>
+                  {afuera} fuera del estante
+                </Link>
+              </>
+            )}
           </Typography>
         )}
       </Box>
@@ -81,9 +102,9 @@ export default function HomeView() {
           onChange={(e) => setParam("q", e.target.value)}
           autoFocus={desktop}
           type="search"
-          placeholder="Título, autor, editorial o género"
+          placeholder="Título, autor, editorial, género o quién lo tiene"
           slotProps={{
-            htmlInput: { enterKeyHint: "search", autoComplete: "off", "aria-label": "Buscar libros por título, autor, editorial o género" },
+            htmlInput: { enterKeyHint: "search", autoComplete: "off", "aria-label": "Buscar libros por título, autor, editorial, género o quién lo tiene" },
             input: {
               sx: { fontSize: 18, borderRadius: 999, pl: 1, "& input": { py: 1.75, fontSize: 18 } },
               startAdornment: <InputAdornment position="start"><SearchIcon aria-hidden /></InputAdornment>,
@@ -115,6 +136,13 @@ export default function HomeView() {
           {generos.map((g) => <MenuItem key={g} value={g}>{g}</MenuItem>)}
         </TextField>
         <TextField
+          select size="small" label="Estado" value={estado}
+          onChange={(e) => setParam("estado", e.target.value)}
+          sx={{ minWidth: 170, flex: { xs: "1 1 40%", sm: "0 0 auto" } }}
+        >
+          {Object.entries(ESTADOS).map(([k, v]) => <MenuItem key={k || "todos"} value={k}>{v.label}</MenuItem>)}
+        </TextField>
+        <TextField
           select size="small" label="Ordenar por" value={orden}
           onChange={(e) => setParam("orden", e.target.value === "titulo" ? "" : e.target.value)}
           sx={{ minWidth: 200, flex: { xs: "1 1 100%", sm: "0 0 auto" } }}
@@ -142,7 +170,7 @@ export default function HomeView() {
         </EmptyState>
       ) : resultados.length === 0 ? (
         <EmptyState icon={<SearchOffIcon />} title="No encontramos libros con esa búsqueda">
-          Probá con otra palabra o con parte del título. {bibliotecaId || genero ? "También podés limpiar los filtros." : ""}
+          Probá con otra palabra o con parte del título. {bibliotecaId || genero || estado ? "También podés limpiar los filtros." : ""}
         </EmptyState>
       ) : (
         <Box component="section" aria-labelledby="resultados-titulo">
@@ -150,8 +178,9 @@ export default function HomeView() {
             {hayFiltros ? `${plural(resultados.length, "resultado")} de ${total}` : plural(total, "libro")}
           </Typography>
           <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 1, gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" } }}>
-            {resultados.slice(0, visibles).map((l) => (
-              <li key={l.idLibro}><BookListItem libro={l} /></li>
+            {/* Los primeros entran escalonados (también los que aparecen al filtrar); el resto, al scrollear */}
+            {resultados.slice(0, visibles).map((l, i) => (
+              <Box component="li" key={l.idLibro} sx={i < 10 ? entrada(i, 0.36) : undefined}><BookListItem libro={l} /></Box>
             ))}
           </Box>
           {resultados.length > visibles && (
