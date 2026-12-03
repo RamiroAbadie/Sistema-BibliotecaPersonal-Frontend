@@ -29,11 +29,44 @@ test.beforeEach(async ({ page }) => { await comoPerfil(page, "Ramiro"); });
 
 test("crear una biblioteca desde la app (base vacía)", async ({ page }, info) => {
   await page.goto("/estantes");
-  await page.getByRole("button", { name: "Nueva biblioteca" }).click();
-  await page.getByLabel("Nombre").fill(`Living ${info.project.name}`);
-  await page.getByLabel("Cantidad de estantes").fill("4");
-  await page.getByRole("button", { name: "Guardar" }).click();
+  await page.getByRole("button", { name: "Nuevo lugar" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("Nombre", { exact: true }).fill(`Living ${info.project.name}`);
+  await dialogo.getByLabel("Cantidad de estantes").fill("4");
+  await dialogo.getByRole("button", { name: "Usar este modelo" }).click();
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("link", { name: new RegExp(`Living ${info.project.name}`) })).toBeVisible();
+});
+
+test("una mesa de una sola superficie y un mueble de cubos con un cubo pintado", async ({ page }, info) => {
+  const P = info.project.name;
+  await page.goto("/estantes");
+  await page.getByRole("button", { name: "Nuevo lugar" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByText("Mesa, escritorio o mesa de luz").click();
+  await expect(dialogo.getByRole("radio", { name: /^Mesa/ })).toBeChecked();
+  await dialogo.getByLabel("Nombre", { exact: true }).fill(`Mesa ratona ${P}`);
+  await dialogo.getByRole("radiogroup", { name: "Color del mueble" }).getByRole("radio", { name: "Nogal" }).locator("..").click();
+  await shot(page, info, "09-nuevo-lugar-mesa");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByRole("link", { name: new RegExp(`Mesa ratona ${P}`) })).toBeVisible();
+
+  // Cubos de 3×3: al del medio le pongo nombre y lo pinto de rojo
+  await page.getByRole("button", { name: "Nuevo lugar" }).click();
+  await dialogo.getByLabel("Nombre", { exact: true }).fill(`Cubos ${P}`);
+  await dialogo.getByRole("radiogroup", { name: "Color del mueble" }).getByRole("radio", { name: "Blanco" }).locator("..").click();
+  await dialogo.getByRole("combobox", { name: "Modelo" }).click();
+  await page.getByRole("option", { name: "Cubos" }).click();
+  await dialogo.getByRole("button", { name: "Usar este modelo" }).click();
+  await dialogo.getByRole("button", { name: /^Estante 5:/ }).click();
+  await dialogo.getByLabel(/Nombre de este estante/).fill("Revistas");
+  await dialogo.getByRole("radiogroup", { name: "Color del fondo" }).getByRole("radio", { name: "Rojo" }).locator("..").click();
+  await shot(page, info, "10-editor-cubos");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await page.getByRole("link", { name: new RegExp(`Cubos ${P}`) }).click();
+  await expect(page.getByRole("heading", { name: "Revistas" })).toBeVisible();
+  await expect(page.getByText(/fila 2 de 3 desde abajo, al medio · 0 libros/)).toBeVisible();
+  await shot(page, info, "11-cubos");
 });
 
 test("cancelar después de analizar no crea nada", async ({ page, request }, info) => {

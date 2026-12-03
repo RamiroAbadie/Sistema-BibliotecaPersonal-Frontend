@@ -9,10 +9,31 @@ import { useOperacion } from "../api/useOperacion";
 import { autoresTexto } from "../domain/bookForm";
 import { estaAfuera, situacionTexto } from "../domain/estado";
 import { inkFor, spineColor, spineHeight, spineWidth } from "../domain/spines";
+import { paleta } from "../domain/muebles";
 import { selectPerfil } from "../sesion";
 import { EASE, EASE_REBOTE, asomarEnFila } from "./motion";
 
 const ALTO = 132;
+
+/** Agrupa libros acostados en pilas que entran en la altura del estante. */
+function enPilas(libros) {
+  const pilas = [];
+  let actual = [], alto = 0;
+  for (const l of libros) {
+    const grosor = grosorAcostado(l);
+    if (actual.length && alto + grosor > ALTO) {
+      pilas.push(actual);
+      actual = [];
+      alto = 0;
+    }
+    actual.push(l);
+    alto += grosor + 2;
+  }
+  if (actual.length) pilas.push(actual);
+  return pilas;
+}
+
+const grosorAcostado = (l) => Math.max(18, Math.round(22 * spineWidth(l.paginas)));
 
 /**
  * Un estante dibujado con sus libros: cada lomo es un botón. Tocarlo (o
@@ -20,57 +41,75 @@ const ALTO = 132;
  * mouse, además, el título aparece al pasar por encima. Los libros que están
  * afuera dejan su hueco marcado. Si no entran todos, la fila se desliza (la
  * lista de texto de abajo los muestra todos igual).
+ *
+ * En una mesa o una pila los libros están acostados, unos sobre otros, y el
+ * título se lee derecho. El fondo y la tabla toman el color del mueble.
  */
-export default function ShelfRow({ estante, libros }) {
+/** deDonde: «del estante 4», «de la caja 2», «de Mesa ratona». */
+export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, colorEstante }) {
   const [abierto, setAbierto] = useState(null); // { libro, anchor }
+  const pal = paleta(color, colorEstante);
+  const acostados = tipo === "MESA" || tipo === "PILA";
+  const abrir = (l) => (anchor) => setAbierto({ libro: l, anchor });
+  let indice = 0;
 
   return (
     <Box sx={{ position: "relative" }}>
       <Box
         role="list"
-        aria-label={`Lomos del estante ${estante}`}
+        aria-label={`${acostados ? "Libros" : "Lomos"} ${deDonde}`}
         sx={{
-          position: "relative", display: "flex", alignItems: "flex-end", gap: "2px", height: ALTO + 14,
+          position: "relative", display: "flex", alignItems: "flex-end", height: ALTO + 14,
           px: 1.5, pt: 1.5, overflowX: "auto", overflowY: "hidden", scrollSnapType: "x proximity",
           // fondo del mueble: más oscuro arriba (sombra del estante de arriba) y hacia los costados
           borderRadius: "8px 8px 0 0",
-          background: `linear-gradient(180deg, rgba(0,0,0,.28), rgba(0,0,0,.06) 30%, transparent 60%),
+          // (en una mesa o una pila no hay mueble detrás: se ve el aire)
+          background: acostados ? "linear-gradient(180deg, transparent 50%, rgba(0,0,0,.06))" : `linear-gradient(180deg, rgba(0,0,0,.28), rgba(0,0,0,.06) 30%, transparent 60%),
             linear-gradient(90deg, rgba(0,0,0,.14), transparent 8%, transparent 92%, rgba(0,0,0,.14)),
-            var(--mui-palette-madera-fondo)`,
-          boxShadow: "inset 0 8px 14px -6px rgba(0,0,0,.35)",
+            ${pal.fondo}`,
+          boxShadow: acostados ? "none" : "inset 0 8px 14px -6px rgba(0,0,0,.35)",
+          gap: acostados ? 1.5 : "2px",
           scrollbarWidth: "thin",
           // La fila es la línea de tiempo de sus lomos: asoman uno detrás de otro al entrar en pantalla
           viewTimelineName: "--fila", viewTimelineAxis: "block",
         }}
       >
         {libros.length === 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center", mx: "auto", pb: 2 }}>Estante vacío</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center", mx: "auto", pb: 2 }}>Vacío</Typography>
         )}
-        {libros.map((l, i) => (
-          <Lomo key={l.idLibro} libro={l} indice={i} onOpen={(anchor) => setAbierto({ libro: l, anchor })} />
-        ))}
+        {acostados
+          ? enPilas(libros).map((pila, pi) => (
+            // Cada pila es un grupo de la lista: los libros siguen siendo items, de abajo hacia arriba
+            <Box key={pi} sx={{ display: "flex", flexDirection: "column-reverse", alignItems: "flex-start", gap: "2px", flexShrink: 0, scrollSnapAlign: "start" }}>
+              {pila.map((l) => <Lomo key={l.idLibro} libro={l} indice={indice++} acostado onOpen={abrir(l)} />)}
+            </Box>
+          ))
+          : libros.map((l, i) => <Lomo key={l.idLibro} libro={l} indice={i} onOpen={abrir(l)} />)}
       </Box>
-      {/* La tabla del estante, con su canto al frente */}
+      {/* La tabla del estante (o de la mesa), con su canto al frente. En una pila, el piso. */}
       <Box aria-hidden sx={{
-        height: 14, borderRadius: "0 0 4px 4px",
-        background: "linear-gradient(180deg, var(--mui-palette-madera-light) 0 3px, var(--mui-palette-madera-main) 3px, var(--mui-palette-madera-dark))",
-        boxShadow: "0 6px 10px -4px rgba(0,0,0,.35)",
+        height: tipo === "PILA" ? 4 : 14, borderRadius: "0 0 4px 4px",
+        background: tipo === "PILA"
+          ? "linear-gradient(90deg, transparent, var(--mui-palette-divider) 10%, var(--mui-palette-divider) 90%, transparent)"
+          : `linear-gradient(180deg, ${pal.claro} 0 3px, ${pal.marco} 3px, ${pal.oscuro})`,
+        boxShadow: tipo === "PILA" ? "none" : "0 6px 10px -4px rgba(0,0,0,.35)",
       }} />
       {abierto && <TarjetaLibro libro={abierto.libro} anchor={abierto.anchor} onClose={() => setAbierto(null)} />}
     </Box>
   );
 }
 
-function Lomo({ libro, indice, onOpen }) {
+function Lomo({ libro, indice, onOpen, acostado = false }) {
   const perfil = useSelector(selectPerfil);
   const afuera = estaAfuera(libro);
   const tela = spineColor(libro.titulo);
-  const ancho = Math.max(26, Math.round(34 * spineWidth(libro.paginas)));
-  const alto = Math.round(ALTO * spineHeight(libro.titulo));
+  // Acostado, el «ancho» del lomo es su grosor y el largo, el alto del libro
+  const ancho = acostado ? Math.round(150 * spineHeight(libro.titulo)) : Math.max(26, Math.round(34 * spineWidth(libro.paginas)));
+  const alto = acostado ? grosorAcostado(libro) : Math.round(ALTO * spineHeight(libro.titulo));
   const etiqueta = `${libro.titulo}, ${autoresTexto(libro)}${afuera ? `. ${situacionTexto(libro, perfil).split(" · Estante habitual")[0]}` : ""}`;
 
   return (
-    <Box role="listitem" sx={{ flexShrink: 0, scrollSnapAlign: "start", display: "flex", alignItems: "flex-end", ...asomarEnFila(indice) }}>
+    <Box role="listitem" sx={{ flexShrink: 0, scrollSnapAlign: "start", display: "flex", alignItems: "flex-end", ...asomarEnFila(indice), ...(acostado ? { ml: `${(indice * 5) % 9}px` } : {}) }}>
       <Tooltip title={afuera ? `${libro.titulo} (afuera)` : libro.titulo} placement="top" disableTouchListener enterDelay={350}>
         <ButtonBase
           focusRipple
@@ -78,8 +117,8 @@ function Lomo({ libro, indice, onOpen }) {
           aria-haspopup="dialog"
           onClick={(e) => onOpen(e.currentTarget)}
           sx={afuera ? {
-            width: ancho, height: alto, borderRadius: "3px 3px 0 0",
-            border: "2px dashed", borderColor: "text.secondary", borderBottom: "none", opacity: 0.75,
+            width: ancho, height: alto, borderRadius: acostado ? "3px" : "3px 3px 0 0",
+            border: "2px dashed", borderColor: "text.secondary", borderBottom: acostado ? undefined : "none", opacity: 0.75,
             display: "grid", placeItems: "center", color: "text.secondary",
             // al salir, el color se va apagando y queda el hueco
             transition: "background-color .5s, opacity .4s, transform .25s",
@@ -91,22 +130,26 @@ function Lomo({ libro, indice, onOpen }) {
             width: ancho, height: alto, borderRadius: "3px 3px 1px 1px", bgcolor: tela, color: inkFor(tela),
             // al pasar el mouse se inclina como cuando uno lo engancha con el dedo; al tocarlo sale un poco más
             transformOrigin: "bottom left", transition: `transform .28s ${EASE_REBOTE}, box-shadow .2s ${EASE}, background-color .5s`,
-            // volumen: luz desde la izquierda, sombra a la derecha, bandas doradas
-            backgroundImage: `linear-gradient(90deg, rgba(0,0,0,.3), rgba(255,255,255,.16) 30%, rgba(255,255,255,0) 55%, rgba(0,0,0,.28)),
-              linear-gradient(transparent 8%, rgba(233,199,126,.7) 8%, rgba(233,199,126,.7) 10%, transparent 10%, transparent 88%, rgba(233,199,126,.6) 88%, rgba(233,199,126,.6) 90%, transparent 90%)`,
-            boxShadow: "2px 0 3px rgba(0,0,0,.25)",
-            "@media (hover: hover)": { "&:hover": { transform: "translateY(-9px) rotate(-3deg)", boxShadow: "4px 8px 10px rgba(0,0,0,.32)" } },
+            // volumen: luz desde la izquierda (desde arriba si está acostado), sombra del otro lado, bandas doradas
+            backgroundImage: `linear-gradient(${acostado ? "180deg" : "90deg"}, rgba(0,0,0,.3), rgba(255,255,255,.16) 30%, rgba(255,255,255,0) 55%, rgba(0,0,0,.28)),
+              linear-gradient(${acostado ? "90deg" : "180deg"}, transparent 8%, rgba(233,199,126,.7) 8%, rgba(233,199,126,.7) 10%, transparent 10%, transparent 88%, rgba(233,199,126,.6) 88%, rgba(233,199,126,.6) 90%, transparent 90%)`,
+            boxShadow: acostado ? "0 2px 2px rgba(0,0,0,.25)" : "2px 0 3px rgba(0,0,0,.25)",
+            // acostado, se desliza hacia afuera de la pila como cuando uno lo saca de abajo
+            "@media (hover: hover)": { "&:hover": { transform: acostado ? "translateX(10px)" : "translateY(-9px) rotate(-3deg)", boxShadow: "4px 8px 10px rgba(0,0,0,.32)" } },
             "&.Mui-focusVisible": {
-              transform: "translateY(-9px) rotate(-3deg)", boxShadow: "4px 8px 10px rgba(0,0,0,.32)",
+              transform: acostado ? "translateX(10px)" : "translateY(-9px) rotate(-3deg)", boxShadow: "4px 8px 10px rgba(0,0,0,.32)",
               outline: "3px solid var(--mui-palette-primary-main)", outlineOffset: 2,
             },
-            "&:active": { transform: "translateY(-14px) rotate(-5deg)", transitionDuration: ".12s" },
+            "&:active": { transform: acostado ? "translateX(16px)" : "translateY(-14px) rotate(-5deg)", transitionDuration: ".12s" },
           }}
         >
           {afuera ? (
             <AutoStoriesIcon aria-hidden sx={{ fontSize: 18 }} />
           ) : (
-            <Box aria-hidden sx={{
+            <Box aria-hidden sx={acostado ? {
+              maxWidth: ancho - 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+              fontFamily: (t) => t.typography.h1.fontFamily, fontWeight: 600, fontSize: alto > 22 ? 12.5 : 11, lineHeight: 1,
+            } : {
               writingMode: "vertical-rl", transform: "rotate(180deg)", maxHeight: alto - 26, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
               fontFamily: (t) => t.typography.h1.fontFamily, fontWeight: 600, fontSize: ancho > 32 ? 13 : 11.5, lineHeight: 1,
             }}>

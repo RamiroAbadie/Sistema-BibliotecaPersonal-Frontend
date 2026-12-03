@@ -4,6 +4,8 @@
 // (salió del estante sin que nadie lo empiece). tenedor: quién lo tiene.
 // Estar leyéndolo no es lo mismo que haberlo leído (eso es otro dato).
 
+import { aLaParte, deLaParte, parteEnFrase, parteTexto } from "./location";
+
 export const ESTADOS = {
   EN_ESTANTE: "EN_ESTANTE",
   LEYENDO: "LEYENDO",
@@ -29,7 +31,8 @@ export function estadoTexto(libro, perfil) {
 /** «Biblioteca del living, estante 2» */
 export function lugarTexto(lugar) {
   if (!lugar) return "";
-  return `${lugar.biblioteca}, estante ${lugar.estante}`;
+  const parte = parteEnFrase(lugar);
+  return parte ? `${lugar.biblioteca}, ${parte}` : lugar.biblioteca;
 }
 
 /** «Estante habitual: Biblioteca del living, estante 2» */
@@ -49,8 +52,10 @@ export function situacionTexto(libro, perfil) {
 
 // ── Eventos del historial ────────────────────────────────────────────────────
 
-const corto = (l) => `estante ${l.estante}`;
-const largo = (l) => `${l.biblioteca} · estante ${l.estante}`;
+const largo = (l) => {
+  const parte = parteEnFrase(l);
+  return parte ? `${l.biblioteca} · ${parte}` : l.biblioteca;
+};
 
 /**
  * El evento como oración, partida alrededor del título del libro para poder
@@ -72,8 +77,8 @@ export function eventoPartes(e) {
     case "AGREGADO":
       return { antes: `${actor} agregó`, titulo, despues: e.destino ? `en ${largo(e.destino)}` : "" };
     case "MOVIDO": {
-      if (e.origen && e.destino && e.origen.biblioteca === e.destino.biblioteca) {
-        return { antes: `${actor} movió`, titulo, despues: `del ${corto(e.origen)} al ${corto(e.destino)} (${e.destino.biblioteca})` };
+      if (e.origen && e.destino && e.origen.biblioteca === e.destino.biblioteca && parteTexto(e.origen) && parteTexto(e.destino)) {
+        return { antes: `${actor} movió`, titulo, despues: `${deLaParte(e.origen)} ${aLaParte(e.destino)} (${e.destino.biblioteca})` };
       }
       return { antes: `${actor} movió`, titulo, despues: `de ${e.origen ? largo(e.origen) : "su estante"} a ${e.destino ? largo(e.destino) : "otro estante"}` };
     }

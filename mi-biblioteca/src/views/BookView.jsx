@@ -28,7 +28,7 @@ import ReturnBookDialog from "../components/ReturnBookDialog";
 import TakeOutDialog from "../components/TakeOutDialog";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { entrada } from "../components/motion";
-import { shelfPosition } from "../domain/location";
+import { locationLabel, parteTexto, posicionTexto } from "../domain/location";
 import { autoresTexto } from "../domain/bookForm";
 import { estaAfuera, estadoTexto, lugarTexto } from "../domain/estado";
 import { compareText, haceCuanto, plural } from "../domain/text";
@@ -132,7 +132,7 @@ export default function BookView() {
                     )}
                     <Typography sx={{ fontSize: "1.05rem", fontWeight: 700, mt: 1.5 }}>Estante habitual: {lugarTexto(libro.ubicacion)}</Typography>
                     <Typography color="text.secondary">
-                      {biblioteca ? shelfPosition(libro.ubicacion.estante, biblioteca.estantes.length) : ""}
+                      {biblioteca ? posicionTexto(libro.ubicacion, biblioteca) : ""}
                     </Typography>
                   </>
                 ) : (
@@ -141,9 +141,11 @@ export default function BookView() {
                       <PlaceIcon aria-hidden sx={{ color: "madera.main" }} />
                       <Typography variant="h2" component="p">{libro.ubicacion?.biblioteca}</Typography>
                     </Box>
-                    <Typography sx={{ fontSize: "1.15rem", fontWeight: 700, mt: 1 }}>Estante {libro.ubicacion?.estante}</Typography>
+                    {parteTexto(libro.ubicacion) && (
+                      <Typography sx={{ fontSize: "1.15rem", fontWeight: 700, mt: 1 }}>{parteTexto(libro.ubicacion)}</Typography>
+                    )}
                     <Typography color="text.secondary">
-                      {biblioteca ? shelfPosition(libro.ubicacion.estante, biblioteca.estantes.length) : ""}
+                      {biblioteca ? posicionTexto(libro.ubicacion, biblioteca) : ""}
                     </Typography>
                   </>
                 )}
@@ -153,7 +155,7 @@ export default function BookView() {
                 <Box sx={{ width: { xs: 100, sm: 150 }, flexShrink: 0 }}>
                   <BookcaseDiagram
                     biblioteca={biblioteca} highlightId={libro.ubicacion.idUbicacion} ausente={afuera}
-                    size={biblioteca.estantes.length > 7 ? "sm" : "md"}
+                    size={biblioteca.estantes.length > 7 && (biblioteca.tipo ?? "BIBLIOTECA") === "BIBLIOTECA" ? "sm" : "md"}
                   />
                 </Box>
               )}
@@ -247,14 +249,14 @@ export default function BookView() {
         libro={libro}
         bibliotecas={bibliotecas.data}
         onClose={() => setDialogo(null)}
-        onMoved={(l) => setAviso(`Movido a ${l.ubicacion.biblioteca} · Estante ${l.ubicacion.estante}`)}
+        onMoved={(l) => setAviso(`Movido a ${locationLabel(l.ubicacion)}`)}
       />
       <ReturnBookDialog
         open={dialogo === "devolver"}
         libro={libro}
         bibliotecas={bibliotecas.data}
         onClose={() => setDialogo(null)}
-        onReturned={(l) => setAviso(`Devuelto a ${l.ubicacion.biblioteca} · Estante ${l.ubicacion.estante}`)}
+        onReturned={(l) => setAviso(`Devuelto a ${locationLabel(l.ubicacion)}`)}
       />
       <TakeOutDialog
         open={dialogo === "fuera"}

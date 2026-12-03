@@ -15,7 +15,8 @@ import ShelfRow from "../components/ShelfRow";
 import { entrada, pulso } from "../components/motion";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { compareText, plural } from "../domain/text";
-import { groupByShelf } from "../domain/location";
+import { deLaParte, groupByShelf, parteTexto, posicionTexto } from "../domain/location";
+import { conGrilla, esColumnaSimple, ordenLectura, tipoDe } from "../domain/muebles";
 import { estaAfuera } from "../domain/estado";
 
 export default function BookcaseView() {
@@ -49,7 +50,10 @@ export default function BookcaseView() {
     return <EmptyState title="Esta biblioteca no existe" action={<Button component={RouterLink} to="/estantes" variant="contained">Ver estantes</Button>} />;
   }
 
-  const estantes = [...biblioteca.estantes].sort((a, b) => b.estante - a.estante);
+  const t = tipoDe(biblioteca);
+  const estantes = ordenLectura(conGrilla(biblioteca.estantes));
+  const columna = esColumnaSimple(estantes);
+  const varias = estantes.length > 1;
   const irA = (s) => {
     const el = document.getElementById(`estante-${s.estante}`);
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -67,7 +71,7 @@ export default function BookcaseView() {
         <Box>
           <Typography variant="h1" sx={{ wordBreak: "break-word" }}>{biblioteca.nombre}</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            {plural(biblioteca.estantes.length, "estante")} · {plural(biblioteca.cantidadLibros, "libro")}
+            {varias ? `${plural(biblioteca.estantes.length, t.parte, t.partes)} · ` : `${t.descripcion} · `}{plural(biblioteca.cantidadLibros, "libro")}
             {biblioteca.cantidadFuera > 0 ? ` · ${biblioteca.cantidadFuera} fuera del estante` : ""}
           </Typography>
         </Box>
@@ -80,9 +84,10 @@ export default function BookcaseView() {
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 4 }}>
           <Box sx={{ position: { md: "sticky" }, top: { md: 92 }, maxWidth: { xs: 260, md: "none" }, mx: { xs: "auto", md: 0 }, ...entrada(1) }}>
-            <BookcaseDiagram biblioteca={biblioteca} booksByShelf={porEstante} highlightId={activoId} onSelect={irA} size={estantes.length > 8 ? "md" : "lg"} />
+            <BookcaseDiagram biblioteca={biblioteca} booksByShelf={porEstante} highlightId={activoId} onSelect={varias ? irA : undefined} size="lg" />
             <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1, textAlign: "center" }}>
-              Tocá un estante para ir a sus libros. El 1 es el de abajo.<br />Tocá un lomo para ver el libro.
+              {varias && <>Tocá {t.femenino ? "una" : "un"} {t.parte} para ir a sus libros. {t.femenino ? "La" : "El"} 1 es {t.femenino ? "la" : "el"} de abajo{columna ? "" : " a la izquierda"}.<br /></>}
+              Tocá un {biblioteca.tipo === "MESA" || biblioteca.tipo === "PILA" ? "libro" : "lomo"} para ver el libro.
             </Typography>
           </Box>
         </Grid>
@@ -93,18 +98,18 @@ export default function BookcaseView() {
               const fuera = lista.filter(estaAfuera).length;
               return (
                 <Box component="section" key={s.idUbicacion} id={`estante-${s.estante}`} tabIndex={-1} aria-labelledby={`t-estante-${s.estante}`} sx={{ scrollMarginTop: 96, outline: "none" }}>
-                  <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, borderBottom: "4px solid", borderColor: activo === s.estante ? "primary.main" : "madera.main", pb: 0.75, mb: 1.5, transition: "border-color .4s" }}>
+                  <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, borderBottom: "4px solid", borderColor: activo === s.estante ? "primary.main" : biblioteca.color ?? "madera.main", pb: 0.75, mb: 1.5, transition: "border-color .4s" }}>
                     <Typography id={`t-estante-${s.estante}`} variant="h3" component="h2">
-                      Estante {s.estante}
+                      {parteTexto(s) ?? "Los libros"}
                     </Typography>
                     <Typography color="text.secondary">
-                      {s.estante === estantes.length && estantes.length > 1 ? "arriba · " : s.estante === 1 && estantes.length > 1 ? "abajo · " : ""}
+                      {ubicacionCorta(s, biblioteca, columna, estantes.length)}
                       {plural(lista.length - fuera, "libro")}{fuera > 0 ? ` · ${fuera} fuera del estante` : ""}
                     </Typography>
                   </Box>
                   {/* El estante al que se llegó (desde la ficha o tocándolo en el mueble) late para ubicarlo */}
                   <Box sx={{ mb: 1.5, borderRadius: "8px 8px 4px 4px", ...(activo === s.estante ? pulso : {}) }}>
-                    <ShelfRow estante={s.estante} libros={lista} />
+                    <ShelfRow deDonde={parteTexto(s) ? deLaParte(s) : `de ${biblioteca.nombre}`} libros={lista} tipo={biblioteca.tipo} color={biblioteca.color} colorEstante={s.color} />
                   </Box>
                   {lista.length ? (
                     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 1, gridTemplateColumns: "minmax(0, 1fr)" }}>
@@ -141,9 +146,17 @@ export default function BookcaseView() {
         onClose={() => { setBorrando(false); borrarState.reset(); }}
       >
         {biblioteca.cantidadLibros > 0
-          ? `Tiene ${plural(biblioteca.cantidadLibros, "libro")}: primero hay que moverlos a otra biblioteca.`
-          : "Se borra el mueble con sus estantes vacíos."}
+          ? `Tiene ${plural(biblioteca.cantidadLibros, "libro")}: primero hay que moverlos a otro lugar.`
+          : varias ? `Se borra con sus ${t.partes} vací${t.femenino ? "a" : "o"}s.` : "Se borra (está vacío)."}
       </ConfirmDialog>
     </Stack>
   );
+}
+
+/** «arriba · », «abajo · » en una columna; «arriba de todo, a la izquierda · » en otras formas. */
+function ubicacionCorta(s, biblioteca, columna, total) {
+  if (total <= 1) return "";
+  if (columna) return s.estante === total ? "arriba · " : s.estante === 1 ? "abajo · " : "";
+  const p = posicionTexto(s, biblioteca);
+  return p ? `${p[0].toLowerCase()}${p.slice(1)} · ` : "";
 }
