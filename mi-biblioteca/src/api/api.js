@@ -39,7 +39,7 @@ export const api = createApi({
   // Al volver a la pestaña o recuperar la red se actualiza lo que está en pantalla
   refetchOnFocus: true,
   refetchOnReconnect: true,
-  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config", "AnalisisFoto", "Perfil", "Actividad", "Sello", "Etiqueta"],
+  tagTypes: ["Libro", "Biblioteca", ...CATALOGOS, "Config", "AnalisisFoto", "Perfil", "Actividad", "Sello", "Etiqueta", "Comentario"],
   endpoints: (b) => ({
     getPerfiles:    b.query({ query: () => "/api/perfiles", providesTags: ["Perfil"] }),
     getLibros:      b.query({ query: () => "/api/libros", providesTags: ["Libro"] }),
@@ -85,10 +85,40 @@ export const api = createApi({
       query: ({ id, modo, tenedorId, clientRequestId }) => ({ url: `/api/libros/${id}/salida`, method: "POST", body: { modo, tenedorId, clientRequestId } }),
       invalidatesTags: FISICO,
     }),
-    /** Sin ubicacionId vuelve a su estante habitual. */
+    /** Sin ubicacionId vuelve a su estante habitual. terminado: quien lo tenía queda como lector. */
     devolverLibro: b.mutation({
-      query: ({ id, ubicacionId, clientRequestId }) => ({ url: `/api/libros/${id}/devolucion`, method: "POST", body: { ubicacionId, clientRequestId } }),
+      query: ({ id, ubicacionId, terminado, clientRequestId }) => ({ url: `/api/libros/${id}/devolucion`, method: "POST", body: { ubicacionId, terminado, clientRequestId } }),
       invalidatesTags: FISICO,
+    }),
+
+    // «Ya lo leí» del perfil activo: lo ve toda la casa (lectores del libro, actividad y números)
+    marcarLeido: b.mutation({
+      query: (id) => ({ url: `/api/libros/${id}/leido`, method: "PUT" }),
+      onQueryStarted: reemplazarLibro,
+      invalidatesTags: ["Libro", "Actividad"],
+    }),
+    desmarcarLeido: b.mutation({
+      query: (id) => ({ url: `/api/libros/${id}/leido`, method: "DELETE" }),
+      onQueryStarted: reemplazarLibro,
+      invalidatesTags: ["Libro", "Actividad"],
+    }),
+
+    // Comentarios de un libro: los lee cualquiera; cada perfil edita y borra los suyos
+    getComentarios: b.query({
+      query: (idLibro) => `/api/libros/${idLibro}/comentarios`,
+      providesTags: (_r, _e, idLibro) => [{ type: "Comentario", id: idLibro }],
+    }),
+    crearComentario: b.mutation({
+      query: ({ idLibro, texto, spoiler, clientRequestId }) => ({ url: `/api/libros/${idLibro}/comentarios`, method: "POST", body: { texto, spoiler, clientRequestId } }),
+      invalidatesTags: (_r, _e, { idLibro }) => [{ type: "Comentario", id: idLibro }],
+    }),
+    editarComentario: b.mutation({
+      query: ({ idLibro, idComentario, texto, spoiler }) => ({ url: `/api/libros/${idLibro}/comentarios/${idComentario}`, method: "PUT", body: { texto, spoiler } }),
+      invalidatesTags: (_r, _e, { idLibro }) => [{ type: "Comentario", id: idLibro }],
+    }),
+    borrarComentario: b.mutation({
+      query: ({ idLibro, idComentario }) => ({ url: `/api/libros/${idLibro}/comentarios/${idComentario}`, method: "DELETE" }),
+      invalidatesTags: (_r, _e, { idLibro }) => [{ type: "Comentario", id: idLibro }],
     }),
     borrarLibro: b.mutation({
       query: (id) => ({ url: `/api/libros/${id}`, method: "DELETE" }),
@@ -134,6 +164,16 @@ export const api = createApi({
   }),
 });
 
+/** El libro que devolvió la operación reemplaza al de la lista en caché: se ve el cambio sin esperar la recarga. */
+async function reemplazarLibro(_, { dispatch, queryFulfilled }) {
+  const { data } = await queryFulfilled.catch(() => ({}));
+  if (!data) return;
+  dispatch(api.util.updateQueryData("getLibros", undefined, (libros) => {
+    const i = libros.findIndex((l) => l.idLibro === data.idLibro);
+    if (i >= 0) libros[i] = data;
+  }));
+}
+
 /** La respuesta de la hoja es la lista completa: reemplaza la caché (si falló, se vuelve a pedir). */
 async function guardarEtiquetas(_, { dispatch, queryFulfilled }) {
   try {
@@ -149,7 +189,8 @@ export const {
   useGetGenerosQuery, useGetPaisesQuery, useGetConfigQuery, useGetEventosLibroQuery, useGetActividadQuery, useGetEstadisticasQuery,
   useGetAnalisisRecientesQuery, useLazyRetomarAnalisisQuery, useBorrarAnalisisMutation,
   useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useSacarLibroMutation,
-  useDevolverLibroMutation, useBorrarLibroMutation,
+  useDevolverLibroMutation, useBorrarLibroMutation, useMarcarLeidoMutation, useDesmarcarLeidoMutation,
+  useGetComentariosQuery, useCrearComentarioMutation, useEditarComentarioMutation, useBorrarComentarioMutation,
   useCrearBibliotecaMutation, useActualizarBibliotecaMutation, useBorrarBibliotecaMutation,
   useGetSelloQuery, useGuardarSelloMutation, useGetEtiquetasQuery,
   useAgregarAHojaMutation, useQuitarDeHojaMutation, useMarcarImpresasMutation,

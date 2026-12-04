@@ -182,6 +182,63 @@ test("fuera del estante con otro responsable y devolución a otro estante", asyn
   await teresa.context.close();
 });
 
+test("Luli lo termina y deja comentarios; Ramiro los lee antes de empezarlo", async ({ page, request, browser }, info) => {
+  const P = info.project.name;
+  const casa = await biblioteca(request, `Lecturas ${P}`, 2);
+  const ramiro = await comoPerfil(page, "Ramiro");
+  const lib = await libro(request, ramiro.idUsuario, `Octaedro ${P}`, estanteN(casa, 1), 160);
+
+  // Luli lo lee y, al devolverlo, anota que lo terminó
+  const luli = await otraPersona(browser, info, "Luli");
+  await luli.page.goto(`/libros/${lib.idLibro}`);
+  await luli.page.getByRole("button", { name: "Lo estoy leyendo" }).click();
+  await expect(luli.page.getByText("Lo estás leyendo vos")).toBeVisible();
+  await luli.page.getByRole("button", { name: "Devolver al estante" }).click();
+  const devolver = luli.page.getByRole("dialog");
+  await devolver.getByRole("checkbox", { name: /Lo terminé de leer/ }).check();
+  await devolver.getByRole("button", { name: "Devolver" }).click();
+  await expect(luli.page.getByText(/anotado como leído/)).toBeVisible();
+  await expect(luli.page.getByRole("region", { name: "Quién lo leyó" })).toContainText("Luli (vos)");
+
+  // Deja un comentario para la casa y otro que cuenta la trama
+  const comentariosLuli = luli.page.getByRole("region", { name: "Comentarios" });
+  const campo = comentariosLuli.getByRole("textbox", { name: "Dejá un comentario para la casa" });
+  await campo.fill("Leelo de a un cuento por noche.");
+  await comentariosLuli.getByRole("button", { name: "Publicar" }).click();
+  await expect(comentariosLuli.getByRole("list", { name: "Comentarios de la casa" })).toContainText("Leelo de a un cuento por noche.");
+  await expect(campo).toHaveValue("");
+  await campo.fill("En «Casa tomada» nunca se sabe quién toma la casa.");
+  await comentariosLuli.getByRole("checkbox", { name: /Cuenta partes de la trama/ }).check();
+  await comentariosLuli.getByRole("button", { name: "Publicar" }).click();
+  await expect(comentariosLuli.getByRole("listitem")).toHaveCount(2);
+  await comentariosLuli.scrollIntoViewIfNeeded();
+  await shot(luli.page, info, "f07-comentarios-luli");
+
+  // Ramiro, antes de empezarlo: ve quién lo leyó y los comentarios, con el spoiler tapado
+  await page.goto(`/libros/${lib.idLibro}`);
+  const lectores = page.getByRole("region", { name: "Quién lo leyó" });
+  await expect(lectores).toContainText("Luli");
+  const comentarios = page.getByRole("region", { name: "Comentarios" });
+  await expect(comentarios).toContainText("Leelo de a un cuento por noche.");
+  await expect(comentarios).not.toContainText("nunca se sabe");
+  await expect(comentarios.getByRole("button", { name: "Editar mi comentario" })).toHaveCount(0);
+  await lectores.scrollIntoViewIfNeeded();
+  await shot(page, info, "f08-comentarios-ramiro");
+  await comentarios.getByRole("button", { name: "Mostrar igual" }).click();
+  await expect(comentarios).toContainText("nunca se sabe quién toma la casa");
+
+  // Ramiro también lo marca: queda en la actividad de la casa
+  await lectores.getByRole("button", { name: "Ya lo leí" }).click();
+  await expect(lectores).toContainText("Ramiro (vos)");
+  expect((await getLibro(request, lib.idLibro)).lectores.map((l) => l.nombre)).toEqual(["Ramiro", "Luli"]);
+  await page.goto("/actividad");
+  const actividad = page.getByRole("list", { name: /movimiento/ });
+  await expect(actividad).toContainText(`Ramiro terminó de leer Octaedro ${P}`);
+  await expect(actividad).toContainText(`Luli terminó de leer Octaedro ${P}`);
+
+  await luli.context.close();
+});
+
 test("dos personas lo sacan a la vez: solo una lo consigue", async ({ page, request }, info) => {
   const P = info.project.name;
   const casa = await biblioteca(request, `Casa ${P}`, 4);

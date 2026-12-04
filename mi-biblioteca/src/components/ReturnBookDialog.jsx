@@ -1,15 +1,19 @@
 import { useState } from "react";
 import {
-  Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Radio, RadioGroup, Typography, useMediaQuery,
+  Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Radio, RadioGroup, Typography, useMediaQuery,
 } from "@mui/material";
+import { useSelector } from "react-redux";
 import ShelfPicker from "./ShelfPicker";
 import { useDevolverLibroMutation } from "../api/api";
 import { useOperacion } from "../api/useOperacion";
-import { lugarTexto } from "../domain/estado";
+import { ESTADOS, loLeyo, lugarTexto } from "../domain/estado";
+import { selectPerfil } from "../sesion";
 
 /**
  * «Devolver al estante»: el estante habitual es la opción directa; si
  * efectivamente quedó en otro, se elige ese y pasa a ser su estante habitual.
+ * Si alguien lo estaba leyendo, se puede anotar que lo terminó (queda entre
+ * sus leídos). onReturned(libro, { terminado }).
  */
 export default function ReturnBookDialog({ open, libro, bibliotecas, onClose, onReturned }) {
   return open ? <ReturnForm libro={libro} bibliotecas={bibliotecas} onClose={onClose} onReturned={onReturned} /> : null;
@@ -20,17 +24,24 @@ function ReturnForm({ libro, bibliotecas, onClose, onReturned }) {
   const [opcion, setOpcion] = useState("habitual");
   const [destino, setDestino] = useState(null);
   const [error, setError] = useState(null);
+  const [terminado, setTerminado] = useState(false);
   const [devolver, { isLoading }] = useOperacion(useDevolverLibroMutation);
+  const yo = useSelector(selectPerfil);
   const habitual = libro.ubicacion;
   const otro = opcion === "otro";
+  // «Lo terminé»: solo si lo estaba leyendo y todavía no figura como leído por esa persona
+  const lector = libro.tenedor;
+  const puedeTerminar = libro.estado === ESTADOS.LEYENDO && lector && !loLeyo(libro, lector);
+  const esYo = lector?.idUsuario === yo?.idUsuario;
 
   const submit = async () => {
     if (otro && destino == null) { setError({ message: "Elegí en qué estante quedó" }); return; }
     setError(null);
     try {
-      const actualizado = await devolver({ id: libro.idLibro, ubicacionId: otro && destino !== habitual.idUbicacion ? destino : undefined });
+      const fin = puedeTerminar && terminado;
+      const actualizado = await devolver({ id: libro.idLibro, ubicacionId: otro && destino !== habitual.idUbicacion ? destino : undefined, terminado: fin || undefined });
       if (!actualizado) return;
-      onReturned?.(actualizado);
+      onReturned?.(actualizado, { terminado: fin });
       onClose();
     } catch (e) {
       setError(e);
@@ -55,6 +66,13 @@ function ReturnForm({ libro, bibliotecas, onClose, onReturned }) {
         </RadioGroup>
         {otro && (
           <ShelfPicker id="devolver-ubicacion" bibliotecas={bibliotecas} value={destino} onChange={setDestino} error={null} />
+        )}
+        {puedeTerminar && (
+          <FormControlLabel
+            control={<Checkbox checked={terminado} onChange={(e) => setTerminado(e.target.checked)} />}
+            label={<><Typography fontWeight={700}>{esYo ? "Lo terminé de leer" : `${lector.nombre} lo terminó de leer`}</Typography><Typography variant="body2" color="text.secondary">Queda entre {esYo ? "tus" : "sus"} leídos, a la vista de toda la casa.</Typography></>}
+            sx={{ mt: 2, mx: 0, alignItems: "flex-start", "& .MuiCheckbox-root": { pt: 0.5 } }}
+          />
         )}
         {error && <Alert severity={error.status === 409 ? "warning" : "error"} sx={{ mt: 2 }}>{error.fieldErrors?.ubicacionId ?? error.message}</Alert>}
       </DialogContent>

@@ -7,13 +7,14 @@ import OutboundOutlinedIcon from "@mui/icons-material/OutboundOutlined";
 import KeyboardReturnIcon from "@mui/icons-material/KeyboardReturn";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import TaskAltIcon from "@mui/icons-material/TaskAlt";
 import { eventoDetalle, eventoPartes, fechaCompleta } from "../domain/estado";
 import { haceCuanto } from "../domain/text";
 import { EASE_REBOTE, alScrollear, destello } from "./motion";
 
 const ICONOS = {
   AGREGADO: AddIcon, MOVIDO: ArrowForwardIcon, LEYENDO: MenuBookIcon, FUERA: OutboundOutlinedIcon,
-  DEVUELTO: KeyboardReturnIcon, ELIMINADO: DeleteOutlineIcon,
+  DEVUELTO: KeyboardReturnIcon, LEIDO: TaskAltIcon, ELIMINADO: DeleteOutlineIcon,
 };
 
 /**

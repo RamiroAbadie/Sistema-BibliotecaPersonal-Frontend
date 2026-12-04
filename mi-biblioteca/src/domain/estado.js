@@ -2,7 +2,8 @@
 // ubicacion es siempre el estante habitual (adonde vuelve). estado dice si
 // está ahí (EN_ESTANTE) o afuera: LEYENDO (alguien lo está leyendo) o FUERA
 // (salió del estante sin que nadie lo empiece). tenedor: quién lo tiene.
-// Estar leyéndolo no es lo mismo que haberlo leído (eso es otro dato).
+// Estar leyéndolo no es lo mismo que haberlo leído: eso es libro.lectores,
+// la lista de perfiles que lo marcaron como leído.
 
 import { aLaParte, deLaParte, parteEnFrase, parteTexto } from "./location";
 
@@ -11,6 +12,9 @@ export const ESTADOS = {
   LEYENDO: "LEYENDO",
   FUERA: "FUERA",
 };
+
+/** ¿El perfil ya lo marcó como leído? */
+export const loLeyo = (libro, perfil) => perfil?.idUsuario != null && (libro?.lectores ?? []).some((l) => l.idUsuario === perfil.idUsuario);
 
 export const estaAfuera = (libro) => Boolean(libro?.estado) && libro.estado !== ESTADOS.EN_ESTANTE;
 
@@ -99,6 +103,10 @@ export function eventoPartes(e) {
       const quien = tenedor && !mismaPersona ? ` (lo tenía ${tenedor})` : "";
       return { antes: `${actor} devolvió`, titulo, despues: `a ${donde}${quien}` };
     }
+    case "LEIDO":
+      return mismaPersona || !tenedor
+        ? { antes: `${actor} terminó de leer`, titulo, despues: "" }
+        : { antes: `${actor} anotó que ${tenedor} terminó de leer`, titulo, despues: "" };
     case "ELIMINADO":
       return { antes: `${actor} eliminó`, titulo, despues: "del catálogo" };
     default:

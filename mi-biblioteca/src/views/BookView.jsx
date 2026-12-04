@@ -19,7 +19,9 @@ import { toApiError } from "../api/errors";
 import { useOperacion } from "../api/useOperacion";
 import Book3D from "../components/Book3D";
 import BookcaseDiagram from "../components/BookcaseDiagram";
+import BookComments from "../components/BookComments";
 import BookHistory from "../components/BookHistory";
+import BookReaders from "../components/BookReaders";
 import BookListItem from "../components/BookListItem";
 import ConfirmDialog from "../components/ConfirmDialog";
 import EtiquetaDialog from "../components/EtiquetaDialog";
@@ -226,10 +228,13 @@ export default function BookView() {
         </Button>
       </Stack>
 
-      <Box sx={entrada(4)}><BookHistory idLibro={libro.idLibro} /></Box>
+      <Box sx={entrada(4)}><BookReaders libro={libro} onAviso={setAviso} /></Box>
+      <Box sx={entrada(5)}><BookComments libro={libro} /></Box>
+
+      <Box sx={entrada(6)}><BookHistory idLibro={libro.idLibro} /></Box>
 
       {vecinos.length > 0 && (
-        <Box component="section" aria-labelledby="vecinos" sx={entrada(5)}>
+        <Box component="section" aria-labelledby="vecinos" sx={entrada(7)}>
           <Typography id="vecinos" variant="h3" component="h2" sx={{ mb: 1.5 }}>
             También en este estante <Typography component="span" color="text.secondary">({vecinos.length})</Typography>
           </Typography>
@@ -256,7 +261,7 @@ export default function BookView() {
         libro={libro}
         bibliotecas={bibliotecas.data}
         onClose={() => setDialogo(null)}
-        onReturned={(l) => setAviso(`Devuelto a ${locationLabel(l.ubicacion)}`)}
+        onReturned={(l, { terminado }) => setAviso(`Devuelto a ${locationLabel(l.ubicacion)}${terminado ? " · anotado como leído" : ""}`)}
       />
       <TakeOutDialog
         open={dialogo === "fuera"}

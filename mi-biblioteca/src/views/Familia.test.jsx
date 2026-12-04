@@ -26,13 +26,14 @@ const ubic = (n) => ({ idUbicacion: 10 + n, estante: n, idBiblioteca: 1, bibliot
 const RAYUELA = {
   idLibro: 7, titulo: "Rayuela", paginas: 600, sinAutor: false, version: 3,
   autores: [{ idAutor: 1, nombre: "Julio Cortázar" }], editoriales: [], generos: [],
-  ubicacion: ubic(2), estado: "EN_ESTANTE", tenedor: null, fueraDesde: null,
+  ubicacion: ubic(2), estado: "EN_ESTANTE", tenedor: null, fueraDesde: null, lectores: [],
 };
 
 let libro;
 let perfiles;
 let pedidos; // [{ method, path, perfil, body }]
 let respuestaDevolucion;
+let comentarios;
 
 function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -43,6 +44,7 @@ beforeEach(() => {
   perfiles = structuredClone(PERFILES);
   pedidos = [];
   respuestaDevolucion = null;
+  comentarios = [];
   sessionStorage.clear();
   localStorage.clear();
   globalThis.fetch = vi.fn(async (input, init) => {
@@ -55,10 +57,32 @@ beforeEach(() => {
       if (path === "/api/libros") return json(200, [libro]);
       if (path === "/api/bibliotecas") return json(200, [BIBLIOTECA]);
       if (path === "/api/libros/7/eventos" || path === "/api/actividad") return json(200, []);
+      if (path === "/api/libros/7/comentarios") return json(200, comentarios);
+    }
+    const quien = PERFILES.find((p) => String(p.idUsuario) === req.headers.get("X-Perfil-Id"));
+    if (path === "/api/libros/7/leido") {
+      const otros = libro.lectores.filter((l) => l.idUsuario !== quien.idUsuario);
+      libro = { ...libro, lectores: req.method === "PUT" ? [...otros, quien].sort((a, b) => a.orden - b.orden) : otros };
+      return json(200, libro);
+    }
+    if (req.method === "POST" && path === "/api/libros/7/comentarios") {
+      const c = { idComentario: comentarios.length + 1, idLibro: 7, autor: quien, texto: body.texto.trim(), spoiler: body.spoiler, fecha: "2026-12-04T10:00:00Z", editado: null };
+      comentarios = [...comentarios, c];
+      return json(201, c);
+    }
+    const editarComentario = path.match(/^\/api\/libros\/7\/comentarios\/(\d+)$/);
+    if (editarComentario && req.method === "PUT") {
+      comentarios = comentarios.map((c) => (c.idComentario === Number(editarComentario[1]) ? { ...c, texto: body.texto, spoiler: body.spoiler, editado: "2026-12-04T11:00:00Z" } : c));
+      return json(200, comentarios.find((c) => c.idComentario === Number(editarComentario[1])));
+    }
+    if (editarComentario && req.method === "DELETE") {
+      comentarios = comentarios.filter((c) => c.idComentario !== Number(editarComentario[1]));
+      return new Response(null, { status: 204 });
     }
     if (req.method === "POST" && path === "/api/libros/7/devolucion") {
       if (respuestaDevolucion) return respuestaDevolucion();
-      libro = { ...libro, estado: "EN_ESTANTE", tenedor: null, fueraDesde: null, version: libro.version + 1, ubicacion: body.ubicacionId ? ubic(body.ubicacionId - 10) : libro.ubicacion };
+      const lectores = body.terminado ? [...libro.lectores, libro.tenedor] : libro.lectores;
+      libro = { ...libro, estado: "EN_ESTANTE", tenedor: null, fueraDesde: null, version: libro.version + 1, lectores, ubicacion: body.ubicacionId ? ubic(body.ubicacionId - 10) : libro.ubicacion };
       return json(200, libro);
     }
     return json(404, { status: 404, code: "NO_ENCONTRADO", message: "No encontrado" });
@@ -197,5 +221,121 @@ describe("Ficha de un libro fuera del estante", () => {
     await user.click(within(dialogo).getByRole("button", { name: "Cerrar" }));
     // La invalidación tras el error trae el estado nuevo
     expect(await screen.findByRole("button", { name: "Cambiar de estante" })).toBeInTheDocument();
+  });
+});
+
+// ── Leídos y comentarios ─────────────────────────────────────────────────────
+
+describe("Quién lo leyó", () => {
+  it("cada perfil marca el suyo y ve el de los demás", async () => {
+    const user = userEvent.setup();
+    libro = { ...libro, lectores: [LULI] };
+    renderApp("/libros/7", RAMIRO);
+
+    const seccion = await screen.findByRole("region", { name: "Quién lo leyó" });
+    expect(within(seccion).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["LLuli"]);
+
+    await user.click(within(seccion).getByRole("button", { name: "Ya lo leí" }));
+
+    expect(await within(seccion).findByText("Lo leíste")).toBeInTheDocument();
+    expect(within(seccion).getByText("Ramiro (vos)")).toBeInTheDocument();
+    const marca = pedidos.find((p) => p.path === "/api/libros/7/leido");
+    expect(marca).toMatchObject({ method: "PUT", perfil: "2" });
+
+    await user.click(within(seccion).getByRole("button", { name: "Quitar de mis leídos" }));
+    expect(await within(seccion).findByRole("button", { name: "Ya lo leí" })).toBeInTheDocument();
+    expect(within(seccion).queryByText("Ramiro (vos)")).not.toBeInTheDocument();
+    expect(within(seccion).getByText("Luli")).toBeInTheDocument();
+  });
+
+  it("al devolver un libro que estaba leyendo se puede anotar que lo terminó", async () => {
+    const user = userEvent.setup();
+    libro = { ...libro, estado: "LEYENDO", tenedor: LULI, fueraDesde: "2026-12-01T10:00:00Z" };
+    renderApp("/libros/7", TERESA);
+    await user.click(await screen.findByRole("button", { name: "Devolver al estante" }));
+
+    const dialogo = await screen.findByRole("dialog");
+    await user.click(within(dialogo).getByRole("checkbox", { name: /Luli lo terminó de leer/ }));
+    await user.click(within(dialogo).getByRole("button", { name: "Devolver" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(pedidos.find((p) => p.path === "/api/libros/7/devolucion").body).toMatchObject({ terminado: true });
+    expect(await screen.findByText(/anotado como leído/)).toBeInTheDocument();
+    const seccion = screen.getByRole("region", { name: "Quién lo leyó" });
+    expect(await within(seccion).findByText("Luli")).toBeInTheDocument();
+  });
+
+  it("si no lo estaba leyendo, la devolución no pregunta", async () => {
+    const user = userEvent.setup();
+    libro = { ...libro, estado: "FUERA", tenedor: LULI, fueraDesde: "2026-12-01T10:00:00Z" };
+    renderApp("/libros/7", TERESA);
+    await user.click(await screen.findByRole("button", { name: "Devolver al estante" }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("Comentarios", () => {
+  it("un perfil deja un comentario y otro lo lee", async () => {
+    const user = userEvent.setup();
+    renderApp("/libros/7", LULI);
+
+    const seccion = await screen.findByRole("region", { name: "Comentarios" });
+    expect(await within(seccion).findByText("Todavía nadie dejó comentarios.")).toBeInTheDocument();
+    await user.type(within(seccion).getByRole("textbox", { name: "Dejá un comentario para la casa" }), "Empezalo por el capítulo 73");
+    await user.click(within(seccion).getByRole("button", { name: "Publicar" }));
+
+    const lista = await within(seccion).findByRole("list", { name: "Comentarios de la casa" });
+    expect(within(lista).getByText("Empezalo por el capítulo 73")).toBeInTheDocument();
+    expect(within(lista).getByText("Luli (vos)")).toBeInTheDocument();
+    const alta = pedidos.find((p) => p.method === "POST" && p.path === "/api/libros/7/comentarios");
+    expect(alta.perfil).toBe("3");
+    expect(alta.body).toMatchObject({ texto: "Empezalo por el capítulo 73", spoiler: false });
+    expect(alta.body.clientRequestId).toMatch(/\S+/);
+    // El formulario vuelve a quedar vacío
+    expect(within(seccion).getByRole("textbox", { name: "Dejá un comentario para la casa" })).toHaveValue("");
+  });
+
+  it("los spoilers se ven tapados para quien no lo leyó", async () => {
+    const user = userEvent.setup();
+    comentarios = [{ idComentario: 1, idLibro: 7, autor: LULI, texto: "La Maga no vuelve", spoiler: true, fecha: "2026-12-01T10:00:00Z", editado: null }];
+    renderApp("/libros/7", RAMIRO);
+
+    const comentario = await screen.findByRole("listitem", { name: "Comentario de Luli" });
+    expect(within(comentario).queryByText("La Maga no vuelve")).not.toBeInTheDocument();
+    expect(within(comentario).queryByRole("button", { name: "Editar mi comentario" })).not.toBeInTheDocument();
+    await user.click(within(comentario).getByRole("button", { name: "Mostrar igual" }));
+    expect(within(comentario).getByText("La Maga no vuelve")).toBeInTheDocument();
+  });
+
+  it("quien ya lo leyó ve los spoilers directamente", async () => {
+    comentarios = [{ idComentario: 1, idLibro: 7, autor: LULI, texto: "La Maga no vuelve", spoiler: true, fecha: "2026-12-01T10:00:00Z", editado: null }];
+    libro = { ...libro, lectores: [RAMIRO, LULI] };
+    renderApp("/libros/7", RAMIRO);
+    const comentario = await screen.findByRole("listitem", { name: "Comentario de Luli" });
+    expect(within(comentario).getByText("La Maga no vuelve")).toBeInTheDocument();
+    expect(within(comentario).getByText("Lo leyó")).toBeInTheDocument();
+  });
+
+  it("el autor edita y borra el suyo", async () => {
+    const user = userEvent.setup();
+    comentarios = [{ idComentario: 1, idLibro: 7, autor: LULI, texto: "Muy lindo", spoiler: false, fecha: "2026-12-01T10:00:00Z", editado: null }];
+    renderApp("/libros/7", LULI);
+
+    const comentario = await screen.findByRole("listitem", { name: "Comentario de Luli" });
+    await user.click(within(comentario).getByRole("button", { name: "Editar mi comentario" }));
+    const campo = within(comentario).getByRole("textbox", { name: "Tu comentario" });
+    await user.clear(campo);
+    await user.type(campo, "Muy lindo, pero largo");
+    await user.click(within(comentario).getByRole("checkbox", { name: /Cuenta partes de la trama/ }));
+    await user.click(within(comentario).getByRole("button", { name: "Guardar" }));
+
+    expect(await within(comentario).findByText("Muy lindo, pero largo")).toBeInTheDocument();
+    expect(within(comentario).getByText(/editado/)).toBeInTheDocument();
+    expect(pedidos.find((p) => p.method === "PUT")).toMatchObject({ path: "/api/libros/7/comentarios/1", body: { texto: "Muy lindo, pero largo", spoiler: true } });
+
+    await user.click(within(comentario).getByRole("button", { name: "Borrar mi comentario" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "¿Borrar tu comentario?" })).getByRole("button", { name: "Borrar" }));
+    expect(await screen.findByText("Todavía nadie dejó comentarios.")).toBeInTheDocument();
   });
 });

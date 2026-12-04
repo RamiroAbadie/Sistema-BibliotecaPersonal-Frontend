@@ -37,6 +37,10 @@ describe("eventos como oraciones", () => {
       .toBe("Luli sacó Rayuela del estante: lo tiene Ramiro");
     expect(eventoTexto({ tipo: "ELIMINADO", libroTitulo: "Rayuela", actor: teresa, idLibro: null }))
       .toBe("Teresa eliminó Rayuela del catálogo");
+    expect(eventoTexto({ tipo: "LEIDO", libroTitulo: "Rayuela", actor: luli, tenedor: luli }))
+      .toBe("Luli terminó de leer Rayuela");
+    expect(eventoTexto({ tipo: "LEIDO", libroTitulo: "Rayuela", actor: teresa, tenedor: luli }))
+      .toBe("Teresa anotó que Luli terminó de leer Rayuela");
   });
 
   it("explica de dónde salió y el estante habitual nuevo", () => {
