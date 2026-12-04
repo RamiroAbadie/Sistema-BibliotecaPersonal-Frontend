@@ -9,6 +9,7 @@ import EditBookView from "./views/EditBookView";
 import ShelvesView from "./views/ShelvesView";
 import BookcaseView from "./views/BookcaseView";
 import ActivityView from "./views/ActivityView";
+import StatsView from "./views/StatsView";
 import EtiquetasView from "./views/EtiquetasView";
 import ProfilesView from "./views/ProfilesView";
 import NotFoundView from "./views/NotFoundView";
@@ -19,6 +20,7 @@ const TITULOS = [
   [/^\/libros\//, "Libro"],
   [/^\/estantes/, "Estantes"],
   [/^\/actividad/, "Actividad"],
+  [/^\/estadisticas/, "Números"],
   [/^\/etiquetas/, "Etiquetas QR"],
 ];
 
@@ -52,6 +54,7 @@ function Biblioteca() {
           <Route path="/estantes" element={<ShelvesView />} />
           <Route path="/estantes/:id" element={<BookcaseView />} />
           <Route path="/actividad" element={<ActivityView />} />
+          <Route path="/estadisticas" element={<StatsView />} />
           <Route path="/etiquetas" element={<EtiquetasView />} />
           <Route path="/l/:id" element={<DesdeEtiqueta />} />
           <Route path="*" element={<NotFoundView />} />

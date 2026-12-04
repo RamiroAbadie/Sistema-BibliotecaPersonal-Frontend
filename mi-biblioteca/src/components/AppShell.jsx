@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  AppBar, BottomNavigation, BottomNavigationAction, Box, Button, ButtonBase, Container, Fab, InputAdornment, Paper,
-  TextField, Toolbar, Typography, useMediaQuery, useScrollTrigger, Zoom,
+  AppBar, BottomNavigation, BottomNavigationAction, Box, Button, ButtonBase, Container, Fab, IconButton, InputAdornment, Paper,
+  TextField, Toolbar, Tooltip, Typography, useMediaQuery, useScrollTrigger, Zoom,
 } from "@mui/material";
 import { keyframes } from "@emotion/react";
 import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
@@ -13,6 +13,7 @@ import AutoStoriesOutlinedIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ShelvesIcon from "@mui/icons-material/Shelves";
 import AddCircleIcon from "@mui/icons-material/AddCircle";
 import HistoryIcon from "@mui/icons-material/History";
+import InsightsIcon from "@mui/icons-material/Insights";
 import { salirDelPerfil } from "../api/perfil";
 import { selectPerfil } from "../sesion";
 import ProfileAvatar from "./ProfileAvatar";
@@ -49,14 +50,31 @@ function Brand() {
   );
 }
 
-/** Buscador del encabezado (escritorio, fuera de la pantalla de libros). Lleva a /?q=… */
-function HeaderSearch() {
+/**
+ * Buscador del encabezado (escritorio, fuera de la pantalla de libros). Lleva a /?q=…
+ * Cerrado es una lupa; al abrirlo ocupa el lugar del menú, así entra siempre
+ * completo. Se cierra con Escape o al salir sin haber escrito nada.
+ */
+function HeaderSearch({ abierto, onAbrir, onCerrar }) {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  if (!abierto) {
+    return (
+      <Tooltip title="Buscar un libro">
+        <IconButton aria-label="Buscar un libro" onClick={onAbrir}><SearchIcon /></IconButton>
+      </Tooltip>
+    );
+  }
   return (
-    <Box component="form" role="search" onSubmit={(e) => { e.preventDefault(); navigate(q.trim() ? `/?q=${encodeURIComponent(q.trim())}` : "/"); }} sx={{ flex: 1, maxWidth: 420 }}>
+    <Box component="form" role="search" sx={{ flex: 1, maxWidth: 520 }} onSubmit={(e) => {
+      e.preventDefault();
+      navigate(q.trim() ? `/?q=${encodeURIComponent(q.trim())}` : "/");
+      onCerrar();
+    }}>
       <TextField
-        size="small" value={q} onChange={(e) => setQ(e.target.value)}
+        size="small" value={q} onChange={(e) => setQ(e.target.value)} autoFocus
+        onBlur={() => { if (!q.trim()) onCerrar(); }}
+        onKeyDown={(e) => { if (e.key === "Escape") onCerrar(); }}
         placeholder="Buscar un libro…"
         slotProps={{ htmlInput: { "aria-label": "Buscar un libro" }, input: { startAdornment: <InputAdornment position="start"><SearchIcon aria-hidden /></InputAdornment> } }}
       />
@@ -68,12 +86,14 @@ const NAV = [
   { to: "/", label: "Libros", icon: <AutoStoriesOutlinedIcon /> },
   { to: "/estantes", label: "Estantes", icon: <ShelvesIcon /> },
   { to: "/actividad", label: "Actividad", icon: <HistoryIcon /> },
+  { to: "/estadisticas", label: "Números", icon: <InsightsIcon /> },
 ];
 
 function section(pathname) {
   if (pathname.startsWith("/agregar")) return "/agregar";
   if (pathname.startsWith("/estantes") || pathname.startsWith("/etiquetas")) return "/estantes";
   if (pathname.startsWith("/actividad")) return "/actividad";
+  if (pathname.startsWith("/estadisticas")) return "/estadisticas";
   return "/";
 }
 
@@ -93,7 +113,7 @@ function PerfilActivo({ compacto }) {
       aria-label={`Usando la biblioteca como ${perfil.nombre}. Cambiar de perfil`}
       sx={{
         display: "flex", alignItems: "center", gap: 1, borderRadius: 999, pl: 0.5, pr: compacto ? 1.25 : 1.75, py: 0.5, minHeight: 44,
-        border: "1px solid", borderColor: "divider", bgcolor: "background.paper", maxWidth: compacto ? 150 : 240, minWidth: 0,
+        border: "1px solid", borderColor: "divider", bgcolor: "background.paper", maxWidth: compacto ? 150 : 240, minWidth: 0, flexShrink: compacto ? 1 : 0,
         transition: `border-color .2s, box-shadow .2s, transform .14s ${EASE}`,
         "& .sello": { transition: `transform .4s ${EASE_REBOTE}` },
         "@media (hover: hover)": {
@@ -118,9 +138,12 @@ export default function AppShell({ children }) {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const desktop = useMediaQuery((t) => t.breakpoints.up("md"));
+  // Entre md y lg el encabezado es justo: el menú va sin íconos y el botón de agregar, corto
+  const amplio = useMediaQuery((t) => t.breakpoints.up("lg"));
   const current = section(pathname);
   const onBooksHome = pathname === "/";
   const enFormulario = pathname.startsWith("/agregar") || pathname.endsWith("/editar");
+  const [buscando, setBuscando] = useState(false);
 
   return (
     <Box sx={{ minHeight: "100dvh", bgcolor: "background.default", display: "flex", flexDirection: "column" }}>
@@ -139,18 +162,19 @@ export default function AppShell({ children }) {
         },
       }}>
         <Container maxWidth="lg">
-          <Toolbar disableGutters sx={{ gap: 2, minHeight: { xs: 56, md: 68 } }}>
+          <Toolbar disableGutters sx={{ gap: { xs: 2, md: 0.75, lg: 2 }, minHeight: { xs: 56, md: 68 } }}>
             <Brand />
             {desktop && (
               <>
-                <Box component="nav" aria-label="Secciones" sx={{ display: "flex", gap: 0.5, ml: 2 }}>
+                <Box component="nav" aria-label="Secciones" sx={{ display: buscando && !onBooksHome ? "none" : "flex", gap: 0.5, ml: { md: 0.5, lg: 2 } }}>
                   {NAV.map((n) => (
                     <Button
-                      key={n.to} component={RouterLink} to={n.to} startIcon={n.icon}
+                      key={n.to} component={RouterLink} to={n.to} startIcon={amplio ? n.icon : undefined}
                       aria-current={current === n.to ? "page" : undefined}
                       color={current === n.to ? "primary" : "inherit"}
                       sx={{
-                        position: "relative", bgcolor: current === n.to ? "action.selected" : "transparent",
+                        position: "relative", bgcolor: current === n.to ? "action.selected" : "transparent", whiteSpace: "nowrap",
+                        ...(amplio ? {} : { px: 1.25 }),
                         // subrayado que crece desde el centro al pasar el mouse
                         "&::after": {
                           content: '""', position: "absolute", left: 18, right: 18, bottom: 5, height: 2, borderRadius: 1,
@@ -164,10 +188,13 @@ export default function AppShell({ children }) {
                   ))}
                 </Box>
                 <Box sx={{ flex: 1, display: "flex", justifyContent: "flex-end" }}>
-                  {!onBooksHome && <HeaderSearch key={params.get("q") ?? ""} />}
+                  {!onBooksHome && (
+                    <HeaderSearch key={params.get("q") ?? ""} abierto={buscando} onAbrir={() => setBuscando(true)} onCerrar={() => setBuscando(false)} />
+                  )}
                 </Box>
-                <Button component={RouterLink} to="/agregar" variant="contained" startIcon={<AddIcon />} aria-current={current === "/agregar" ? "page" : undefined}>
-                  Agregar libro
+                <Button component={RouterLink} to="/agregar" variant="contained" startIcon={<AddIcon />} aria-current={current === "/agregar" ? "page" : undefined}
+                  aria-label="Agregar libro" sx={{ whiteSpace: "nowrap", flexShrink: 0, ...(amplio ? {} : { px: 1.75 }) }}>
+                  {amplio ? "Agregar libro" : "Agregar"}
                 </Button>
                 <PerfilActivo />
               </>
@@ -197,7 +224,8 @@ export default function AppShell({ children }) {
           <BottomNavigation showLabels value={current} sx={{
             height: 64, bgcolor: "background.paper",
             "& .MuiBottomNavigationAction-root": {
-              position: "relative",
+              // cinco secciones: que entren también en un celular de 360 px
+              position: "relative", minWidth: 0, px: 0.5,
               "& .MuiSvgIcon-root": { position: "relative", zIndex: 1, transition: `transform .14s ${EASE}` },
               // Píldora detrás del ícono de la sección actual: se estira al elegirla
               "&::before": {
@@ -217,6 +245,7 @@ export default function AppShell({ children }) {
             />
             <BottomNavigationAction component={RouterLink} to="/estantes" value="/estantes" label="Estantes" icon={<ShelvesIcon />} aria-current={current === "/estantes" ? "page" : undefined} />
             <BottomNavigationAction component={RouterLink} to="/actividad" value="/actividad" label="Actividad" icon={<HistoryIcon />} aria-current={current === "/actividad" ? "page" : undefined} />
+            <BottomNavigationAction component={RouterLink} to="/estadisticas" value="/estadisticas" label="Números" icon={<InsightsIcon />} aria-current={current === "/estadisticas" ? "page" : undefined} />
           </BottomNavigation>
         </Paper>
       )}

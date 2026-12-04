@@ -173,9 +173,10 @@ test("navegación por teclado: saltar al contenido y buscar", async ({ page }, i
   await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#contenido")).toBeFocused();
-  // Buscador del encabezado
+  // Buscador del encabezado: la lupa se abre en un campo con el foco
+  await page.getByRole("button", { name: "Buscar un libro" }).click();
   const buscar = page.getByRole("textbox", { name: "Buscar un libro" });
-  await buscar.focus();
+  await expect(buscar).toBeFocused();
   await buscar.fill("borges");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\?q=borges/);
@@ -185,7 +186,7 @@ test("navegación por teclado: saltar al contenido y buscar", async ({ page }, i
 test("sin scroll horizontal en ninguna pantalla", async ({ page, request }) => {
   const [libro] = await (await request.get("/api/libros")).json();
   const [biblioteca] = await (await request.get("/api/bibliotecas")).json();
-  for (const ruta of ["/", "/perfiles", "/actividad", "/agregar", "/estantes", `/estantes/${biblioteca.idBiblioteca}`, `/libros/${libro.idLibro}`, `/libros/${libro.idLibro}/editar`]) {
+  for (const ruta of ["/", "/perfiles", "/actividad", "/estadisticas", "/agregar", "/estantes", `/estantes/${biblioteca.idBiblioteca}`, `/libros/${libro.idLibro}`, `/libros/${libro.idLibro}/editar`]) {
     await page.goto(ruta);
     await page.waitForLoadState("networkidle");
     const { scroll, ancho } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, ancho: document.documentElement.clientWidth }));

@@ -13,6 +13,10 @@ El código está en [`mi-biblioteca/`](mi-biblioteca). El backend y el `docker-c
 - **Ficha del libro**: el libro dibujado con volumen (tapa, lomo y canto, más grueso cuanto más páginas tiene) y *dónde está*, con el mueble y el estante marcado («Estante 2 de 6, contando desde abajo»). Acciones: **Lo estoy leyendo**, **Fuera del estante** (con quién lo tiene), **Cambiar de estante** y, si está afuera, **Devolver al estante** (al habitual o a otro, que pasa a ser el habitual). Abajo, el historial: «Ramiro movió Rayuela del estante 2 al estante 4».
 - **Estantes**: cada mueble dibujado con lo que tiene cada estante. En la vista de un mueble, cada estante muestra sus lomos: tocar uno abre una tarjeta con el libro, dónde está, «Abrir ficha» y «Lo estoy leyendo». Los libros que están afuera dejan su hueco marcado. Debajo de cada estante está la lista en texto, para encontrar todo aunque el estante esté lleno. Además de bibliotecas hay mesas, cajas y pilas (en el piso, un sillón…), cada una con su dibujo. La forma se arma como es en la realidad: cubos, escalera, estantes partidos, más altos o más anchos, con el color del mueble y, si hace falta, un color y un nombre propios para cada estante.
 - **Actividad**: qué libros están fuera del estante y con quién, y lo último que pasó en la casa. Se actualiza sola, y todas las pantallas se ponen al día al volver a la pestaña o recuperar la red.
+- **Números**: las estadísticas de toda la biblioteca, que cualquier perfil puede ver.
+  - **Lo útil**: libros, páginas, autores, países, géneros y editoriales; la pila de pendientes (lo que nadie leyó y cuánto lleva a 30 páginas por día); qué hay afuera y desde cuándo; los autores, géneros y editoriales con más libros (tocar uno abre sus libros); de qué países son los autores; autoras y autores; el largo de los libros; cómo están ocupados los muebles; y los datos por completar (autores sin país o sin sexo, libros sin páginas, género o editorial).
+  - **Lo curioso**: cuánto miden apilados, cuánto pesan y cuánto lleva leerlos (cuentas aproximadas); récords como el Ladrillo y el Folleto, el título más largo y el más corto, el autor fiel, el trotamundos y los géneros por descubrir; el abecedario de los títulos (con qué letras falta un libro); y la lista de deseos.
+  - **Números por perfil**: leídos y páginas, veces que sacó un libro para leer, qué tiene ahora, movimientos, deseados y su autor y género favoritos; el podio de lectores, la compatibilidad lectora entre perfiles, el libro más leído de la casa y quién más se mueve. Los leídos y los deseados todavía se cargan solo por la API.
 - **Si dos personas hacen lo mismo a la vez** (sacar el mismo libro, devolverlo dos veces, editar uno que alguien acaba de mover), gana la primera y la otra ve un aviso con quién lo tiene o dónde quedó, y la pantalla se actualiza.
 - **Etiquetas QR** (desde la ficha de cada libro o desde Estantes): un sello «ex libris» para pegar en la primera página. Al escanearlo con el celular se abre la ficha del libro.
   - **El sello** es de toda la casa: nombre de la biblioteca, lema («Ex libris»), un logo para el centro del QR (búho, libro, árbol, iniciales…) y la tinta (solo tonos oscuros). También la **dirección que abre el QR**: la que usan desde el celular (`http://IP-de-la-compu:8080`). Queda impresa, así que conviene reservarle a la compu una IP fija en el router.
@@ -92,9 +96,9 @@ COMPOSE_PROJECT_NAME=biblioteca-e2e docker compose -f docker-compose.yml -f dock
 ```
 mi-biblioteca/src/
 ├── api/          RTK Query (api.js, con el header X-Perfil-Id), operaciones sin duplicados (useOperacion), perfil, errores, foto
-├── domain/       Lógica pura y testeada: formulario y validación (bookForm.js), estado y eventos (estado.js), lomos, texto, storage
-├── components/   AppShell, RequirePerfil, ProfileAvatar, Book3D, ShelfRow, BookcaseDiagram, BookHistory, diálogos (mover, sacar, devolver)…
-├── views/        Perfiles, Libros (Home), Ficha, Agregar, Editar, Estantes, Biblioteca, Actividad
+├── domain/       Lógica pura y testeada: formulario y validación (bookForm.js), estado y eventos (estado.js), estadísticas y equivalencias (estadisticas.js), lomos, texto, storage
+├── components/   AppShell, RequirePerfil, ProfileAvatar, Book3D, ShelfRow, BookcaseDiagram, BookHistory, Graficos (barras, anillo, abecedario), diálogos (mover, sacar, devolver)…
+├── views/        Perfiles, Libros (Home), Ficha, Agregar, Editar, Estantes, Biblioteca, Actividad, Números
 ├── sesion.js     Perfil activo (sessionStorage)
 ├── theme.js      Identidad visual (MUI, modo claro/oscuro)
 └── routes.jsx

@@ -54,6 +54,9 @@ export const api = createApi({
     getEventosLibro: b.query({ query: (id) => `/api/libros/${id}/eventos`, providesTags: ["Actividad"] }),
     getActividad:    b.query({ query: (limite = 60) => `/api/actividad?limite=${limite}`, providesTags: ["Actividad"] }),
 
+    // Estadísticas de toda la casa: se recalculan cuando cambia cualquier libro, lugar, catálogo o perfil
+    getEstadisticas: b.query({ query: () => "/api/estadisticas", providesTags: [...FISICO, ...CATALOGOS, "Perfil"] }),
+
     // Historial de fotos analizadas: retomar una carga sin volver a pagar la IA
     getAnalisisRecientes: b.query({ query: () => "/api/libros/analisis-foto", providesTags: ["AnalisisFoto"] }),
     retomarAnalisis: b.query({ query: (id) => `/api/libros/analisis-foto/${id}`, keepUnusedDataFor: 0 }),
@@ -143,7 +146,7 @@ async function guardarEtiquetas(_, { dispatch, queryFulfilled }) {
 
 export const {
   useGetPerfilesQuery, useGetLibrosQuery, useGetBibliotecasQuery, useGetAutoresQuery, useGetEditorialesQuery,
-  useGetGenerosQuery, useGetPaisesQuery, useGetConfigQuery, useGetEventosLibroQuery, useGetActividadQuery,
+  useGetGenerosQuery, useGetPaisesQuery, useGetConfigQuery, useGetEventosLibroQuery, useGetActividadQuery, useGetEstadisticasQuery,
   useGetAnalisisRecientesQuery, useLazyRetomarAnalisisQuery, useBorrarAnalisisMutation,
   useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useSacarLibroMutation,
   useDevolverLibroMutation, useBorrarLibroMutation,
