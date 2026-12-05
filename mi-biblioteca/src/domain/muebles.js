@@ -16,24 +16,31 @@ export const PROPORCION_MAX = 3.2;
 
 export const TIPOS = {
   BIBLIOTECA: {
-    nombre: "Biblioteca", descripcion: "Biblioteca o estantería", parte: "estante", partes: "estantes", femenino: false,
+    nombre: "Biblioteca", descripcion: "Biblioteca o estantería", parte: "estante", partes: "estantes", una: "Un estante", femenino: false,
     ejemplo: "Por ejemplo: Living, Cuarto de Ana…",
   },
   MESA: {
-    nombre: "Mesa", descripcion: "Mesa, escritorio o mesa de luz", parte: "nivel", partes: "niveles", femenino: false,
+    nombre: "Mesa", descripcion: "Mesa, escritorio o mesa de luz", parte: "nivel", partes: "niveles", una: "Una superficie", femenino: false,
     ejemplo: "Por ejemplo: Mesa ratona, Mesa de luz de Ana…",
   },
   CAJA: {
-    nombre: "Caja", descripcion: "Caja, cajón o canasto", parte: "caja", partes: "cajas", femenino: true,
+    nombre: "Caja", descripcion: "Caja, cajón o canasto", parte: "caja", partes: "cajas", una: "Una caja", femenino: true,
     ejemplo: "Por ejemplo: Cajas del garaje, Cajonera…",
   },
   PILA: {
-    nombre: "Pila", descripcion: "En el piso, un sillón o donde sea", parte: "pila", partes: "pilas", femenino: true,
+    nombre: "Pila", descripcion: "En el piso, un sillón o donde sea", parte: "pila", partes: "pilas", una: "Una pila", femenino: true,
     ejemplo: "Por ejemplo: Al lado del sillón…",
   },
 };
 
 export const tipoDe = (b) => TIPOS[b?.tipo] ?? TIPOS.BIBLIOTECA;
+
+/** La forma del lugar en pocas palabras: «6 estantes», «3 pilas», «Una superficie». */
+export function formaTexto(b) {
+  const t = tipoDe(b);
+  const n = b?.estantes?.length ?? 0;
+  return n === 1 ? t.una : `${n} ${n === 1 ? t.parte : t.partes}`;
+}
 
 /** Terminaciones de mueble frecuentes. null = la madera del tema (cambia con el modo oscuro). */
 export const COLORES = [

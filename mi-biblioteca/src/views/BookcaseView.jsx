@@ -21,7 +21,7 @@ import { entrada, pulso } from "../components/motion";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { plural } from "../domain/text";
 import { deLaParte, groupByShelf, parteTexto, posicionTexto } from "../domain/location";
-import { conGrilla, esColumnaSimple, ordenLectura, tipoDe } from "../domain/muebles";
+import { conGrilla, esColumnaSimple, formaTexto, ordenLectura, tipoDe } from "../domain/muebles";
 import { estaAfuera } from "../domain/estado";
 import { lugarEnEstante, separarPorLugar, suLugarTexto } from "../domain/ordenEstante";
 import { loadListasAbiertas, saveListasAbiertas } from "../domain/storage";
@@ -95,7 +95,7 @@ export default function BookcaseView() {
         <Box>
           <Typography variant="h1" sx={{ wordBreak: "break-word" }}>{biblioteca.nombre}</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            {varias ? `${plural(biblioteca.estantes.length, t.parte, t.partes)} · ` : `${t.descripcion} · `}{plural(biblioteca.cantidadLibros, "libro")}
+            {formaTexto(biblioteca)} · {plural(biblioteca.cantidadLibros, "libro")}
             {biblioteca.cantidadFuera > 0 ? ` · ${biblioteca.cantidadFuera} fuera del estante` : ""}
           </Typography>
         </Box>

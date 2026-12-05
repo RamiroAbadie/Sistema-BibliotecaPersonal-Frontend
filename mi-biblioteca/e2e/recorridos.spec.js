@@ -49,7 +49,8 @@ test("una mesa de una sola superficie y un mueble de cubos con un cubo pintado",
   await dialogo.getByRole("radiogroup", { name: "Color del mueble" }).getByRole("radio", { name: "Nogal" }).locator("..").click();
   await shot(page, info, "09-nuevo-lugar-mesa");
   await dialogo.getByRole("button", { name: "Guardar" }).click();
-  await expect(page.getByRole("link", { name: new RegExp(`Mesa ratona ${P}`) })).toBeVisible();
+  // En la lista dice su forma, como «6 estantes» en una biblioteca
+  await expect(page.getByRole("link", { name: new RegExp(`Mesa ratona ${P}`) })).toContainText("Una superficie");
 
   // Cubos de 3×3: al del medio le pongo nombre y lo pinto de rojo
   await page.getByRole("button", { name: "Nuevo lugar" }).click();

@@ -12,7 +12,7 @@ import BookcaseDiagram from "../components/BookcaseDiagram";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { plural } from "../domain/text";
 import { groupByShelf } from "../domain/location";
-import { tipoDe } from "../domain/muebles";
+import { formaTexto } from "../domain/muebles";
 
 export default function ShelvesView() {
   const bibliotecas = useGetBibliotecasQuery();
@@ -69,7 +69,7 @@ export default function ShelvesView() {
                 <Box sx={{ minWidth: 0 }}>
                   <Typography variant="h3" component="h2" sx={{ wordBreak: "break-word" }}>{b.nombre}</Typography>
                   <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-                    {b.estantes.length > 1 ? plural(b.estantes.length, tipoDe(b).parte, tipoDe(b).partes) : tipoDe(b).descripcion}
+                    {formaTexto(b)}
                   </Typography>
                   <Typography fontWeight={700}>{plural(b.cantidadLibros, "libro")}</Typography>
                   {b.cantidadFuera > 0 && <Typography variant="body2" color="secondary.main" fontWeight={700}>{b.cantidadFuera} fuera del estante</Typography>}
