@@ -307,6 +307,58 @@ test("estante lleno: todos los libros se encuentran", async ({ page, request }, 
   await expect(page.getByRole("button", { name: "Ocultar la lista" })).toBeVisible();
 });
 
+test("ordenar un estante como está en la realidad, sin ubicar a todos", async ({ page, request }, info) => {
+  const P = `· orden ${info.project.name}`; // títulos propios: libro() reutiliza por título
+  const casa = await biblioteca(request, `Ordenada ${P}`, 2);
+  const ramiro = await comoPerfil(page, "Ramiro");
+  const libros = {};
+  for (const t of ["Rayuela", "Ficciones", "Pedro Páramo", "Bestiario"]) {
+    libros[t] = await libro(request, ramiro.idUsuario, `${t} ${P}`, estanteN(casa, 1));
+  }
+  const lomos = () => page.getByRole("list", { name: "Lomos del estante 1" }).getByRole("button");
+  const titulosDeLomos = () => lomos().evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label").split(",")[0]));
+
+  await page.goto(`/estantes/${casa.idBiblioteca}`);
+  await expect(lomos()).toHaveCount(4);
+  expect(await titulosDeLomos()).toEqual([`Bestiario ${P}`, `Ficciones ${P}`, `Pedro Páramo ${P}`, `Rayuela ${P}`]);
+
+  await page.getByRole("button", { name: "Ordenar" }).first().click();
+  const dialogo = page.getByRole("dialog", { name: "Ordenar los libros del estante 1" });
+  // Frente al estante: Rayuela, Ficciones, Pedro Páramo. Bestiario queda sin lugar.
+  for (const t of ["Rayuela", "Ficciones", "Pedro Páramo"]) {
+    await dialogo.getByRole("button", { name: `Poner «${t} ${P}» al final` }).click();
+  }
+  // Pedro Páramo en realidad está entre Rayuela y Ficciones: se toma y se pone en el hueco
+  await dialogo.getByRole("button", { name: new RegExp(`^3\\. Pedro Páramo ${P}`) }).click();
+  await shot(page, info, "o01-ordenar-tomado");
+  await dialogo.getByRole("button", { name: `Poner «Pedro Páramo ${P}» a la izquierda de «Ficciones ${P}»` }).click();
+  await expect(dialogo.getByRole("list", { name: "En su lugar" }).getByRole("listitem")).toHaveText([
+    `1Rayuela ${P}`, `2Pedro Páramo ${P}`, `3Ficciones ${P}`,
+  ]);
+  await shot(page, info, "o02-ordenar-dialogo");
+  await dialogo.getByRole("button", { name: "Guardar el orden (3 libros)" }).click();
+  await expect(dialogo).toBeHidden();
+
+  await expect.poll(titulosDeLomos).toEqual([`Rayuela ${P}`, `Pedro Páramo ${P}`, `Ficciones ${P}`, `Bestiario ${P}`]);
+  await page.getByRole("button", { name: "Ver en lista (4 libros)" }).first().click();
+  await expect(page.getByRole("heading", { name: "Sin lugar en el estante · por título" })).toBeVisible();
+  await shot(page, info, "o03-estante-ordenado");
+
+  // La ficha dice dónde buscarlo
+  await page.goto(`/libros/${libros["Pedro Páramo"].idLibro}`);
+  await expect(page.getByText(`2.º desde la izquierda, entre «Rayuela ${P}» y «Ficciones ${P}»`)).toBeVisible();
+  await page.waitForTimeout(700); // termina la animación de entrada
+  await shot(page, info, "o04-ficha-con-lugar");
+
+  // Mudado a otro estante, pierde su lugar; en el de antes los demás siguen en orden
+  await ok(await request.patch(`/api/libros/${libros.Rayuela.idLibro}/ubicacion`, {
+    headers: { "X-Perfil-Id": String(ramiro.idUsuario) }, data: { ubicacionId: estanteN(casa, 2) },
+  }));
+  expect((await getLibro(request, libros.Rayuela.idLibro)).posicion).toBeNull();
+  await page.goto(`/estantes/${casa.idBiblioteca}`);
+  await expect.poll(titulosDeLomos).toEqual([`Pedro Páramo ${P}`, `Ficciones ${P}`, `Bestiario ${P}`]);
+});
+
 test("ficha de un libro sin páginas: grosor neutro", async ({ page, request }, info) => {
   const contenedor = process.env.E2E_DB_CONTAINER;
   test.skip(!contenedor, "definí E2E_DB_CONTAINER (p. ej. biblioteca-e2e-db-1) para preparar un libro sin páginas");

@@ -7,19 +7,22 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import AddIcon from "@mui/icons-material/Add";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import FormatListBulletedIcon from "@mui/icons-material/FormatListBulleted";
+import ReorderIcon from "@mui/icons-material/Reorder";
 import { useBorrarBibliotecaMutation, useGetBibliotecasQuery, useGetLibrosQuery } from "../api/api";
 import { toApiError } from "../api/errors";
 import BibliotecaDialog from "../components/BibliotecaDialog";
 import BookcaseDiagram from "../components/BookcaseDiagram";
 import BookListItem from "../components/BookListItem";
 import ConfirmDialog from "../components/ConfirmDialog";
+import OrdenarEstanteDialog from "../components/OrdenarEstanteDialog";
 import ShelfRow from "../components/ShelfRow";
 import { entrada, pulso } from "../components/motion";
 import { EmptyState, ErrorState, Loading } from "../components/States";
-import { compareText, plural } from "../domain/text";
+import { plural } from "../domain/text";
 import { deLaParte, groupByShelf, parteTexto, posicionTexto } from "../domain/location";
 import { conGrilla, esColumnaSimple, ordenLectura, tipoDe } from "../domain/muebles";
 import { estaAfuera } from "../domain/estado";
+import { separarPorLugar } from "../domain/ordenEstante";
 import { loadListasAbiertas, saveListasAbiertas } from "../domain/storage";
 
 export default function BookcaseView() {
@@ -34,6 +37,7 @@ export default function BookcaseView() {
   const porEstante = useMemo(() => groupByShelf(libros.data), [libros.data]);
   const biblioteca = bibliotecas.data?.find((b) => String(b.idBiblioteca) === id);
   const [activo, setActivo] = useState(null);
+  const [ordenando, setOrdenando] = useState(null); // idUbicacion del estante que se está ordenando
   // Al entrar se ve solo el estante dibujado; la lista de cada estante se despliega a pedido
   const [abiertas, setAbiertas] = useState(loadListasAbiertas);
   const alternarLista = (idUbicacion) => {
@@ -71,6 +75,8 @@ export default function BookcaseView() {
     setActivo(s.estante);
   };
   const activoId = biblioteca.estantes.find((s) => s.estante === activo)?.idUbicacion;
+  const deDonde = (s) => (parteTexto(s) ? deLaParte(s) : `de ${biblioteca.nombre}`);
+  const enOrden = biblioteca.estantes.find((s) => s.idUbicacion === ordenando);
 
   return (
     <Stack spacing={3}>
@@ -104,7 +110,9 @@ export default function BookcaseView() {
         <Grid size={{ xs: 12, md: 8 }}>
           <Stack spacing={3}>
             {estantes.map((s) => {
-              const lista = [...(porEstante[s.idUbicacion] ?? [])].sort((a, b) => compareText(a.titulo, b.titulo));
+              // En su orden: primero los que tienen lugar, después el resto por título
+              const lista = porEstante[s.idUbicacion] ?? [];
+              const { ubicados, sinLugar } = separarPorLugar(lista);
               const fuera = lista.filter(estaAfuera).length;
               return (
                 <Box component="section" key={s.idUbicacion} id={`estante-${s.estante}`} tabIndex={-1} aria-labelledby={`t-estante-${s.estante}`} sx={{ scrollMarginTop: 96, outline: "none" }}>
@@ -119,7 +127,7 @@ export default function BookcaseView() {
                   </Box>
                   {/* El estante al que se llegó (desde la ficha o tocándolo en el mueble) late para ubicarlo */}
                   <Box sx={{ mb: 1.5, borderRadius: "8px 8px 4px 4px", ...(activo === s.estante ? pulso : {}) }}>
-                    <ShelfRow deDonde={parteTexto(s) ? deLaParte(s) : `de ${biblioteca.nombre}`} libros={lista} tipo={biblioteca.tipo} color={biblioteca.color} colorEstante={s.color} />
+                    <ShelfRow deDonde={deDonde(s)} libros={lista} tipo={biblioteca.tipo} color={biblioteca.color} colorEstante={s.color} />
                   </Box>
                   {lista.length ? (
                     <ListaPlegable
@@ -127,10 +135,21 @@ export default function BookcaseView() {
                       abierta={abiertas.includes(s.idUbicacion)}
                       onToggle={() => alternarLista(s.idUbicacion)}
                       cantidad={lista.length}
+                      extra={lista.length > 1 && (
+                        <Button size="small" startIcon={<ReorderIcon />} onClick={() => setOrdenando(s.idUbicacion)} aria-haspopup="dialog">
+                          {ubicados.length ? "Cambiar el orden" : "Ordenar"}
+                        </Button>
+                      )}
                     >
-                      <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, pt: 1, display: "grid", gap: 1, gridTemplateColumns: "minmax(0, 1fr)" }}>
-                        {lista.map((l) => <li key={l.idLibro}><BookListItem libro={l} showLocation={false} /></li>)}
-                      </Box>
+                      <ListaDeLibros libros={ubicados.length ? ubicados : sinLugar} />
+                      {ubicados.length > 0 && sinLugar.length > 0 && (
+                        <>
+                          <Typography variant="overline" component="h3" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
+                            Sin lugar en el estante · por título
+                          </Typography>
+                          <ListaDeLibros libros={sinLugar} />
+                        </>
+                      )}
                     </ListaPlegable>
                   ) : (
                     <Typography color="text.secondary" sx={{ py: 1 }}>
@@ -144,6 +163,14 @@ export default function BookcaseView() {
         </Grid>
       </Grid>
 
+      <OrdenarEstanteDialog
+        open={Boolean(enOrden)}
+        idUbicacion={enOrden?.idUbicacion}
+        deDonde={enOrden ? deDonde(enOrden) : ""}
+        tipo={biblioteca.tipo}
+        libros={porEstante[ordenando] ?? []}
+        onClose={() => setOrdenando(null)}
+      />
       <BibliotecaDialog open={editando} biblioteca={biblioteca} onClose={() => setEditando(false)} />
       <ConfirmDialog
         open={borrando}
@@ -171,23 +198,34 @@ export default function BookcaseView() {
 }
 
 /** Debajo del estante dibujado: la lista de texto de sus libros, plegada hasta que se pide. */
-function ListaPlegable({ id, abierta, onToggle, cantidad, children }) {
+function ListaPlegable({ id, abierta, onToggle, cantidad, extra, children }) {
   return (
     <Box>
-      <Button
-        size="small"
-        onClick={onToggle}
-        aria-expanded={abierta}
-        aria-controls={id}
-        startIcon={<FormatListBulletedIcon />}
-        endIcon={<ExpandMoreIcon sx={{ transition: "transform .25s", transform: abierta ? "rotate(180deg)" : "none" }} />}
-        sx={{ ml: -0.5 }}
-      >
-        {abierta ? "Ocultar la lista" : `Ver en lista (${plural(cantidad, "libro")})`}
-      </Button>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+        <Button
+          size="small"
+          onClick={onToggle}
+          aria-expanded={abierta}
+          aria-controls={id}
+          startIcon={<FormatListBulletedIcon />}
+          endIcon={<ExpandMoreIcon sx={{ transition: "transform .25s", transform: abierta ? "rotate(180deg)" : "none" }} />}
+          sx={{ ml: -0.5 }}
+        >
+          {abierta ? "Ocultar la lista" : `Ver en lista (${plural(cantidad, "libro")})`}
+        </Button>
+        {extra}
+      </Box>
       <Collapse in={abierta} id={id}>
         {children}
       </Collapse>
+    </Box>
+  );
+}
+
+function ListaDeLibros({ libros }) {
+  return (
+    <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, pt: 1, display: "grid", gap: 1, gridTemplateColumns: "minmax(0, 1fr)" }}>
+      {libros.map((l) => <li key={l.idLibro}><BookListItem libro={l} showLocation={false} /></li>)}
     </Box>
   );
 }

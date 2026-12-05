@@ -3,6 +3,8 @@
 // mueble tiene varias columnas). Un lugar de una sola parte (una mesa, una
 // caja) se nombra solo con el nombre del lugar.
 
+import { enOrdenDelEstante } from "./ordenEstante";
+
 export { posicionTexto } from "./muebles";
 
 /**
@@ -57,9 +59,10 @@ export function findShelf(bibliotecas, idUbicacion) {
   return null;
 }
 
-/** { [idUbicacion]: libro[] } */
+/** { [idUbicacion]: libro[] }, cada estante en su orden (ver ordenEstante.js). */
 export function groupByShelf(libros) {
   const map = {};
   for (const l of libros ?? []) (map[l.ubicacion?.idUbicacion] ??= []).push(l);
+  for (const k of Object.keys(map)) map[k] = enOrdenDelEstante(map[k]);
   return map;
 }

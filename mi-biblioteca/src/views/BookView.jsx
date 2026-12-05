@@ -33,7 +33,8 @@ import { entrada } from "../components/motion";
 import { locationLabel, parteTexto, posicionTexto } from "../domain/location";
 import { autoresTexto } from "../domain/bookForm";
 import { estaAfuera, estadoTexto, lugarTexto } from "../domain/estado";
-import { compareText, haceCuanto, plural } from "../domain/text";
+import { haceCuanto, plural } from "../domain/text";
+import { enOrdenDelEstante, lugarEnEstante, suLugarTexto } from "../domain/ordenEstante";
 import { selectPerfil } from "../sesion";
 
 export default function BookView() {
@@ -71,9 +72,10 @@ export default function BookView() {
   const afuera = estaAfuera(libro);
   const loTengoYo = afuera && libro.tenedor?.idUsuario === perfil?.idUsuario;
   const biblioteca = bibliotecas.data.find((b) => b.idBiblioteca === libro.ubicacion?.idBiblioteca);
-  const vecinos = libros.data
-    .filter((l) => l.ubicacion?.idUbicacion === libro.ubicacion?.idUbicacion && l.idLibro !== libro.idLibro)
-    .sort((a, b) => compareText(a.titulo, b.titulo));
+  // En el orden del estante (los que tienen lugar primero)
+  const vecinos = enOrdenDelEstante(libros.data.filter((l) => l.ubicacion?.idUbicacion === libro.ubicacion?.idUbicacion))
+    .filter((l) => l.idLibro !== libro.idLibro);
+  const suLugar = suLugarTexto(lugarEnEstante(libro, libros.data), libro.ubicacion?.tipo);
   const verEstante = biblioteca ? `/estantes/${biblioteca.idBiblioteca}#estante-${libro.ubicacion.estante}` : null;
 
   const loEstoyLeyendo = async () => {
@@ -136,6 +138,7 @@ export default function BookView() {
                     <Typography color="text.secondary">
                       {biblioteca ? posicionTexto(libro.ubicacion, biblioteca) : ""}
                     </Typography>
+                    {suLugar && <Typography color="text.secondary">Su lugar: {suLugar}</Typography>}
                   </>
                 ) : (
                   <>
@@ -149,6 +152,7 @@ export default function BookView() {
                     <Typography color="text.secondary">
                       {biblioteca ? posicionTexto(libro.ubicacion, biblioteca) : ""}
                     </Typography>
+                    {suLugar && <Typography sx={{ mt: 0.5 }}>{suLugar[0].toUpperCase()}{suLugar.slice(1)}</Typography>}
                   </>
                 )}
                 </Box>

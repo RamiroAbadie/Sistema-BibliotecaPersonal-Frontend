@@ -133,6 +133,12 @@ export const api = createApi({
       query: ({ id, body }) => ({ url: `/api/bibliotecas/${id}`, method: "PUT", body }),
       invalidatesTags: ["Biblioteca", "Libro"],
     }),
+    /** El orden real de un estante (libros: IDs de izquierda a derecha); los que no van quedan sin lugar. */
+    ordenarEstante: b.mutation({
+      query: ({ idUbicacion, libros }) => ({ url: `/api/bibliotecas/estantes/${idUbicacion}/orden`, method: "PUT", body: { libros } }),
+      onQueryStarted: reemplazarLibros,
+      invalidatesTags: ["Libro"],
+    }),
     borrarBiblioteca: b.mutation({
       query: (id) => ({ url: `/api/bibliotecas/${id}`, method: "DELETE" }),
       invalidatesTags: ["Biblioteca"],
@@ -174,6 +180,16 @@ async function reemplazarLibro(_, { dispatch, queryFulfilled }) {
   }));
 }
 
+/** Igual, para una operación que devuelve varios libros (los de un estante). */
+async function reemplazarLibros(_, { dispatch, queryFulfilled }) {
+  const { data } = await queryFulfilled.catch(() => ({}));
+  if (!data) return;
+  const nuevos = new Map(data.map((l) => [l.idLibro, l]));
+  dispatch(api.util.updateQueryData("getLibros", undefined, (libros) => {
+    libros.forEach((l, i) => { if (nuevos.has(l.idLibro)) libros[i] = nuevos.get(l.idLibro); });
+  }));
+}
+
 /** La respuesta de la hoja es la lista completa: reemplaza la caché (si falló, se vuelve a pedir). */
 async function guardarEtiquetas(_, { dispatch, queryFulfilled }) {
   try {
@@ -191,7 +207,7 @@ export const {
   useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useSacarLibroMutation,
   useDevolverLibroMutation, useBorrarLibroMutation, useMarcarLeidoMutation, useDesmarcarLeidoMutation,
   useGetComentariosQuery, useCrearComentarioMutation, useEditarComentarioMutation, useBorrarComentarioMutation,
-  useCrearBibliotecaMutation, useActualizarBibliotecaMutation, useBorrarBibliotecaMutation,
+  useCrearBibliotecaMutation, useActualizarBibliotecaMutation, useBorrarBibliotecaMutation, useOrdenarEstanteMutation,
   useGetSelloQuery, useGuardarSelloMutation, useGetEtiquetasQuery,
   useAgregarAHojaMutation, useQuitarDeHojaMutation, useMarcarImpresasMutation,
 } = api;

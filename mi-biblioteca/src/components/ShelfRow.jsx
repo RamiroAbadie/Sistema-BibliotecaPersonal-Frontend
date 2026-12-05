@@ -10,6 +10,7 @@ import { autoresTexto } from "../domain/bookForm";
 import { estaAfuera, situacionTexto } from "../domain/estado";
 import { inkFor, spineColor, spineHeight, spineWidth } from "../domain/spines";
 import { paleta } from "../domain/muebles";
+import { tieneLugar } from "../domain/ordenEstante";
 import { selectPerfil } from "../sesion";
 import { EASE, EASE_REBOTE, asomarEnFila } from "./motion";
 
@@ -44,6 +45,9 @@ const grosorAcostado = (l) => Math.max(18, Math.round(22 * spineWidth(l.paginas)
  *
  * En una mesa o una pila los libros están acostados, unos sobre otros, y el
  * título se lee derecho. El fondo y la tabla toman el color del mueble.
+ *
+ * libros llega en el orden del estante: si unos tienen lugar y otros no, un
+ * separador marca dónde empiezan los que no tienen lugar.
  */
 /** deDonde: «del estante 4», «de la caja 2», «de Mesa ratona». */
 export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, colorEstante }) {
@@ -51,6 +55,10 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
   const pal = paleta(color, colorEstante);
   const acostados = tipo === "MESA" || tipo === "PILA";
   const abrir = (l) => (anchor) => setAbierto({ libro: l, anchor });
+  const ubicados = libros.filter(tieneLugar);
+  const grupos = ubicados.length && ubicados.length < libros.length
+    ? [ubicados, libros.filter((l) => !tieneLugar(l))]
+    : [libros];
   let indice = 0;
 
   return (
@@ -77,14 +85,17 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
         {libros.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center", mx: "auto", pb: 2 }}>Vacío</Typography>
         )}
-        {acostados
-          ? enPilas(libros).map((pila, pi) => (
-            // Cada pila es un grupo de la lista: los libros siguen siendo items, de abajo hacia arriba
-            <Box key={pi} sx={{ display: "flex", flexDirection: "column-reverse", alignItems: "flex-start", gap: "2px", flexShrink: 0, scrollSnapAlign: "start" }}>
-              {pila.map((l) => <Lomo key={l.idLibro} libro={l} indice={indice++} acostado onOpen={abrir(l)} />)}
-            </Box>
-          ))
-          : libros.map((l, i) => <Lomo key={l.idLibro} libro={l} indice={i} onOpen={abrir(l)} />)}
+        {grupos.map((grupo, gi) => [
+          gi > 0 && <SinLugar key="sin-lugar" />,
+          ...(acostados
+            ? enPilas(grupo).map((pila, pi) => (
+              // Cada pila es un grupo de la lista: los libros siguen siendo items, de abajo hacia arriba
+              <Box key={`${gi}-${pi}`} sx={{ display: "flex", flexDirection: "column-reverse", alignItems: "flex-start", gap: "2px", flexShrink: 0, scrollSnapAlign: "start" }}>
+                {pila.map((l) => <Lomo key={l.idLibro} libro={l} indice={indice++} acostado onOpen={abrir(l)} />)}
+              </Box>
+            ))
+            : grupo.map((l) => <Lomo key={l.idLibro} libro={l} indice={indice++} onOpen={abrir(l)} />)),
+        ])}
       </Box>
       {/* La tabla del estante (o de la mesa), con su canto al frente. En una pila, el piso. */}
       <Box aria-hidden sx={{
@@ -96,6 +107,18 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
       }} />
       {abierto && <TarjetaLibro libro={abierto.libro} anchor={abierto.anchor} onClose={() => setAbierto(null)} />}
     </Box>
+  );
+}
+
+/** Entre los libros ordenados y los que todavía no tienen lugar: un sujetalibros. */
+function SinLugar() {
+  return (
+    <Tooltip title="Después de esto: libros sin lugar en el estante, por título" placement="top" disableTouchListener>
+      <Box aria-hidden sx={{ flexShrink: 0, alignSelf: "flex-end", display: "flex", alignItems: "flex-end", mx: 1, height: "45%" }}>
+        <Box sx={{ width: 4, height: "100%", borderRadius: "2px 2px 0 0", bgcolor: "text.secondary", opacity: 0.55 }} />
+        <Box sx={{ width: 14, height: 4, bgcolor: "text.secondary", opacity: 0.55 }} />
+      </Box>
+    </Tooltip>
   );
 }
 
