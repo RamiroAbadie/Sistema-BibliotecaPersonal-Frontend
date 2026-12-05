@@ -135,7 +135,7 @@ export const api = createApi({
     }),
     /** El orden real de un estante (libros: IDs de izquierda a derecha); los que no van quedan sin lugar. */
     ordenarEstante: b.mutation({
-      query: ({ idUbicacion, libros }) => ({ url: `/api/bibliotecas/estantes/${idUbicacion}/orden`, method: "PUT", body: { libros } }),
+      query: ({ idUbicacion, libros, espacios = [] }) => ({ url: `/api/bibliotecas/estantes/${idUbicacion}/orden`, method: "PUT", body: { libros, espacios } }),
       onQueryStarted: reemplazarLibros,
       invalidatesTags: ["Libro"],
     }),

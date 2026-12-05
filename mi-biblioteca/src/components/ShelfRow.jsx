@@ -4,6 +4,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { Alert, Box, Button, ButtonBase, Popover, Stack, Tooltip, Typography } from "@mui/material";
 import OpenInNewIcon from "@mui/icons-material/MenuBookOutlined";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
+import SpaceBarIcon from "@mui/icons-material/SpaceBar";
 import { useOrdenarEstanteMutation, useSacarLibroMutation } from "../api/api";
 import { toApiError } from "../api/errors";
 import { useOperacion } from "../api/useOperacion";
@@ -11,9 +12,11 @@ import { autoresTexto } from "../domain/bookForm";
 import { estaAfuera, situacionTexto } from "../domain/estado";
 import { inkFor, spineColor, spineHeight, spineWidth } from "../domain/spines";
 import { paleta } from "../domain/muebles";
-import { SEPARADOR, mismoOrden, ordenDeSecuencia, secuenciaDeFila } from "../domain/ordenEstante";
+import {
+  SEPARADOR, alternarEspacioAntes, esEspacio, mismoOrden, normalizarSecuencia, ordenDeSecuencia, paraGuardar, secuenciaDeFila,
+} from "../domain/ordenEstante";
 import { selectPerfil } from "../sesion";
-import { EASE, EASE_REBOTE, asomarEnFila } from "./motion";
+import { EASE, EASE_REBOTE, apagadoUnRato, asomarEnFila, pulsoLargo } from "./motion";
 import { useArrastreDeLomos } from "./useArrastreDeLomos";
 
 const ALTO = 132;
@@ -38,6 +41,16 @@ function enPilas(libros) {
 
 const grosorAcostado = (l) => Math.max(18, Math.round(22 * spineWidth(l.paginas)));
 
+/** Acostados, cada tanda es una pila aparte: [{ libros }, { espacio }, { libros }, …]. */
+function enTandas(grupo) {
+  const r = [{ libros: [] }];
+  for (const x of grupo) {
+    if (x.espacio) r.push({ espacio: x.espacio }, { libros: [] });
+    else r.at(-1).libros.push(x);
+  }
+  return r.filter((t) => t.espacio || t.libros.length);
+}
+
 /**
  * Un estante dibujado con sus libros: cada lomo es un botón. Tocarlo (o
  * Enter) abre una tarjeta con el título, dónde está y las acciones; con el
@@ -55,13 +68,22 @@ const grosorAcostado = (l) => Math.max(18, Math.round(22 * spineWidth(l.paginas)
  * celular, manteniéndolos apretados): a la izquierda del sujetalibros quedan
  * con lugar; a la derecha, sin lugar. Se guarda al soltar. La alternativa
  * sin arrastrar (y con teclado) es el diálogo «Ordenar».
+ *
+ * Entre los que tienen lugar puede haber espacios (tandas): se ven como un
+ * hueco vacío en el estante (acostados, como otra pila). Se ponen y se sacan
+ * desde la tarjeta del libro, y se arrastran como un lomo (más allá del
+ * sujetalibros, se quitan).
+ *
+ * resaltadoId: el libro que se vino a buscar (desde su ficha). La fila se
+ * desliza hasta él, queda marcado y los demás se apagan un rato.
  */
 /** deDonde: «del estante 4», «de la caja 2», «de Mesa ratona». */
-export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, colorEstante, idUbicacion, ordenable = false }) {
-  const [abierto, setAbierto] = useState(null); // { libro, anchor }
+export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, colorEstante, idUbicacion, ordenable = false, resaltadoId = null }) {
+  const [abierto, setAbierto] = useState(null); // { libro | espacio, anchor }
   const pal = paleta(color, colorEstante);
   const acostados = tipo === "MESA" || tipo === "PILA";
   const abrir = (l) => (anchor) => setAbierto({ libro: l, anchor });
+  const abrirEspacio = (t) => (anchor) => setAbierto({ espacio: t, anchor });
 
   // El orden: el guardado, el que se está guardando o el que se está arrastrando
   const [ordenar] = useOrdenarEstanteMutation();
@@ -73,36 +95,80 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
   useEffect(() => { if (guardando && mismoOrden(guardando, guardada)) setGuardando(null); }, [guardando, guardada]);
   const porId = new Map(libros.map((l) => [l.idLibro, l]));
 
-  const soltar = async (secuencia, id) => {
-    const orden = ordenDeSecuencia(secuencia);
-    const i = orden.indexOf(id);
-    setGuardando(secuencia);
+  const guardar = async (secuencia, aviso) => {
+    const normal = normalizarSecuencia(secuencia);
+    setGuardando(normal);
     setError(null);
-    setAnuncio(`«${porId.get(id)?.titulo}» ${i < 0 ? "quedó sin lugar" : `${i + 1}.º ${acostados ? "desde abajo" : "desde la izquierda"}`}`);
+    setAnuncio(aviso);
     try {
-      await ordenar({ idUbicacion, libros: orden }).unwrap();
+      await ordenar({ idUbicacion, ...paraGuardar(normal) }).unwrap();
     } catch (e) {
       setGuardando(null);
       setError(toApiError(e));
     }
   };
+  const nombreEspacio = acostados ? "El corte de pila" : "El espacio";
+  const soltar = (secuencia, id) => {
+    if (esEspacio(id)) {
+      guardar(secuencia, `${nombreEspacio} ${ordenDeSecuencia(secuencia).includes(id) ? "cambió de lugar" : "se quitó"}`);
+      return;
+    }
+    const i = paraGuardar(secuencia).libros.indexOf(id);
+    guardar(secuencia, `«${porId.get(id)?.titulo}» ${i < 0 ? "quedó sin lugar" : `${i + 1}.º ${acostados ? "desde abajo" : "desde la izquierda"}`}`);
+  };
   const { arrastre, filaRef, separadorRef, lomo } = useArrastreDeLomos({
     secuencia: guardando ?? guardada, acostados, habilitado: ordenable && idUbicacion != null, onSoltar: soltar,
   });
 
-  const mostrada = arrastre?.secuencia ?? guardando ?? guardada;
+  // Los espacios entre tandas que se pueden poner o sacar al lado de un libro (desde su tarjeta)
+  const actual = guardando ?? guardada;
+  const conLugar = ordenDeSecuencia(actual);
+  const ubicados = conLugar.filter((t) => !esEspacio(t));
+  const espacioAntes = (id) => esEspacio(conLugar[conLugar.indexOf(id) - 1]);
+  const espaciosDe = (id) => {
+    const j = ubicados.indexOf(id);
+    if (!ordenable || idUbicacion == null || j < 0 || ubicados.length < 2) return null;
+    const siguiente = ubicados[j + 1];
+    const alternar = (otro, puesto) => guardar(alternarEspacioAntes(actual, otro), `${nombreEspacio} ${puesto ? "se quitó" : "quedó puesto"}`);
+    return {
+      antes: j > 0 ? { puesto: espacioAntes(id), alternar: () => alternar(id, espacioAntes(id)) } : null,
+      despues: siguiente != null ? { puesto: espacioAntes(siguiente), alternar: () => alternar(siguiente, espacioAntes(siguiente)) } : null,
+    };
+  };
+
+  const mostrada = arrastre?.secuencia ?? actual;
   const izq = [], der = [];
   let lado = izq;
   for (const t of mostrada) {
     if (t === SEPARADOR) lado = der;
+    else if (esEspacio(t)) lado.push({ espacio: t });
     else if (porId.has(t)) lado.push(porId.get(t));
   }
   const vistos = new Set(mostrada);
   for (const l of libros) if (!vistos.has(l.idLibro)) der.push(l); // llegó uno mientras se arrastraba
-  const conSujetalibros = Boolean(arrastre) || (izq.length > 0 && der.length > 0);
+  const conSujetalibros = Boolean(arrastre) || (izq.some((x) => !x.espacio) && der.length > 0);
   const grupos = conSujetalibros ? [izq, der] : [[...izq, ...der]];
   const levantado = arrastre?.id;
+  const hayResaltado = resaltadoId != null && porId.has(resaltadoId);
   let indice = 0;
+  const lomoDe = (l, acostado = false) => (
+    <Lomo key={l.idLibro} libro={l} indice={indice++} acostado={acostado} onOpen={abrir(l)}
+      arrastre={ordenable ? lomo(l.idLibro) : null} levantado={levantado === l.idLibro} quieto={Boolean(arrastre)}
+      marcado={hayResaltado && l.idLibro === resaltadoId} apagado={hayResaltado && l.idLibro !== resaltadoId} />
+  );
+  const espacioDe = (t) => (
+    <Espacio key={t} acostado={acostados} onOpen={abrirEspacio(t)}
+      arrastre={ordenable ? lomo(t) : null} levantado={levantado === t} />
+  );
+
+  // El libro que se vino a buscar: la fila se desliza hasta dejarlo en el medio
+  useEffect(() => {
+    const fila = filaRef.current;
+    const el = resaltadoId != null && fila?.querySelector(`[data-libro="${resaltadoId}"]`);
+    if (!el) return;
+    const f = fila.getBoundingClientRect(), r = el.getBoundingClientRect();
+    fila.scrollTo?.({ left: fila.scrollLeft + r.left - f.left - (f.width - r.width) / 2, behavior: "smooth" });
+  }, [resaltadoId, filaRef, libros.length]);
 
   return (
     <Box sx={{ position: "relative" }}>
@@ -138,19 +204,13 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
         {grupos.map((grupo, gi) => [
           gi > 0 && <SinLugar key="sin-lugar" ref={separadorRef} arrastrando={Boolean(arrastre)} acostados={acostados} />,
           ...(acostados
-            ? enPilas(grupo).map((pila, pi) => (
+            ? enTandas(grupo).flatMap((tanda, ti) => (tanda.espacio ? [espacioDe(tanda.espacio)] : enPilas(tanda.libros).map((pila, pi) => (
               // Cada pila es un grupo de la lista: los libros siguen siendo items, de abajo hacia arriba
-              <Box key={`${gi}-${pi}`} sx={{ display: "flex", flexDirection: "column-reverse", alignItems: "flex-start", gap: "2px", flexShrink: 0, scrollSnapAlign: "start" }}>
-                {pila.map((l) => (
-                  <Lomo key={l.idLibro} libro={l} indice={indice++} acostado onOpen={abrir(l)}
-                    arrastre={ordenable ? lomo(l.idLibro) : null} levantado={levantado === l.idLibro} quieto={Boolean(arrastre)} />
-                ))}
+              <Box key={`${gi}-${ti}-${pi}`} sx={{ display: "flex", flexDirection: "column-reverse", alignItems: "flex-start", gap: "2px", flexShrink: 0, scrollSnapAlign: "start" }}>
+                {pila.map((l) => lomoDe(l, true))}
               </Box>
-            ))
-            : grupo.map((l) => (
-              <Lomo key={l.idLibro} libro={l} indice={indice++} onOpen={abrir(l)}
-                arrastre={ordenable ? lomo(l.idLibro) : null} levantado={levantado === l.idLibro} quieto={Boolean(arrastre)} />
-            ))),
+            ))))
+            : grupo.map((x) => (x.espacio ? espacioDe(x.espacio) : lomoDe(x)))),
         ])}
       </Box>
       {/* La tabla del estante (o de la mesa), con su canto al frente. En una pila, el piso. */}
@@ -165,7 +225,18 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
         <Alert severity={error.status === 409 ? "warning" : "error"} onClose={() => setError(null)} sx={{ mt: 1 }}>{error.message}</Alert>
       )}
       <Box aria-live="polite" sx={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>{anuncio}</Box>
-      {abierto && <TarjetaLibro libro={abierto.libro} anchor={abierto.anchor} onClose={() => setAbierto(null)} />}
+      {abierto?.libro && (
+        <TarjetaLibro libro={abierto.libro} anchor={abierto.anchor} acostados={acostados} espacios={espaciosDe(abierto.libro.idLibro)} onClose={() => setAbierto(null)} />
+      )}
+      {abierto?.espacio && (
+        <TarjetaEspacio
+          anchor={abierto.anchor} acostados={acostados} onClose={() => setAbierto(null)}
+          onQuitar={ordenable && idUbicacion != null ? () => {
+            setAbierto(null);
+            guardar(actual.filter((t) => t !== abierto.espacio), `${nombreEspacio} se quitó`);
+          } : null}
+        />
+      )}
     </Box>
   );
 }
@@ -196,7 +267,40 @@ function SinLugar({ ref, arrastrando, acostados }) {
   );
 }
 
-function Lomo({ libro, indice, onOpen, acostado = false, arrastre = null, levantado = false, quieto = false }) {
+/**
+ * Un espacio entre tandas: un hueco vacío en el estante, con una marca apenas
+ * visible en la tabla. Tocarlo ofrece quitarlo; se arrastra como un lomo.
+ */
+function Espacio({ acostado, onOpen, arrastre = null, levantado = false }) {
+  const nombre = acostado ? "Corte entre pilas" : "Espacio entre tandas";
+  return (
+    <Box
+      role="listitem" {...arrastre}
+      sx={{
+        flexShrink: 0, alignSelf: "stretch", display: "flex",
+        ...(levantado ? { position: "relative", zIndex: 3 } : {}),
+        ...(arrastre ? { touchAction: "manipulation" } : {}),
+      }}
+    >
+      <Tooltip title={nombre} placement="top" disableTouchListener enterDelay={350}>
+        <ButtonBase
+          focusRipple aria-label={nombre} aria-haspopup="dialog" onClick={(e) => onOpen(e.currentTarget)}
+          sx={{
+            width: acostado ? 20 : 32, height: "100%", borderRadius: 1, alignItems: "flex-end", pb: 0.5, color: "text.secondary",
+            outline: levantado ? "2px dashed var(--mui-palette-primary-main)" : "none", outlineOffset: -2,
+            bgcolor: levantado ? "action.selected" : "transparent", transition: "background-color .2s",
+            "@media (hover: hover)": { "&:hover": { bgcolor: "action.hover", outline: "1px dashed currentColor" } },
+            "&.Mui-focusVisible": { outline: "3px solid var(--mui-palette-primary-main)" },
+          }}
+        >
+          <Box aria-hidden sx={{ width: "55%", height: 3, borderRadius: 2, bgcolor: "currentColor", opacity: 0.4 }} />
+        </ButtonBase>
+      </Tooltip>
+    </Box>
+  );
+}
+
+function Lomo({ libro, indice, onOpen, acostado = false, arrastre = null, levantado = false, quieto = false, marcado = false, apagado = false }) {
   const perfil = useSelector(selectPerfil);
   const afuera = estaAfuera(libro);
   const tela = spineColor(libro.titulo);
@@ -204,10 +308,14 @@ function Lomo({ libro, indice, onOpen, acostado = false, arrastre = null, levant
   const ancho = acostado ? Math.round(150 * spineHeight(libro.titulo)) : Math.max(26, Math.round(34 * spineWidth(libro.paginas)));
   const alto = acostado ? grosorAcostado(libro) : Math.round(ALTO * spineHeight(libro.titulo));
   const etiqueta = `${libro.titulo}, ${autoresTexto(libro)}${afuera ? `. ${situacionTexto(libro, perfil).split(" · Estante habitual")[0]}` : ""}`;
+  // El libro que se vino a buscar: un anillo que late y queda marcado; los demás se apagan un rato
+  const resalte = marcado
+    ? { outline: "3px solid var(--mui-palette-primary-main)", outlineOffset: 2, opacity: 1, ...pulsoLargo }
+    : apagado ? apagadoUnRato : {};
 
   return (
     <Box
-      role="listitem" {...arrastre}
+      role="listitem" {...arrastre} data-libro={libro.idLibro} aria-current={marcado ? "true" : undefined}
       sx={{
         flexShrink: 0, scrollSnapAlign: "start", display: "flex", alignItems: "flex-end", ...asomarEnFila(indice), ...(acostado ? { ml: `${(indice * 5) % 9}px` } : {}),
         // levantado: por encima de los demás, con sombra, siguiendo al puntero (translate, ver useArrastreDeLomos)
@@ -231,6 +339,8 @@ function Lomo({ libro, indice, onOpen, acostado = false, arrastre = null, levant
             "&:hover, &.Mui-focusVisible": { opacity: 1, bgcolor: "action.hover" },
             "@media (hover: hover)": { "&:hover svg": { transform: "translateY(-3px) rotate(-8deg)" } },
             "&:active": { transform: "scale(.94)" },
+            ...resalte,
+            ...(marcado ? { borderColor: "primary.main", color: "primary.main" } : {}),
           } : {
             width: ancho, height: alto, borderRadius: "3px 3px 1px 1px", bgcolor: tela, color: inkFor(tela),
             // al pasar el mouse se inclina como cuando uno lo engancha con el dedo; al tocarlo sale un poco más
@@ -246,6 +356,7 @@ function Lomo({ libro, indice, onOpen, acostado = false, arrastre = null, levant
               outline: "3px solid var(--mui-palette-primary-main)", outlineOffset: 2,
             },
             "&:active": { transform: acostado ? "translateX(16px)" : "translateY(-14px) rotate(-5deg)", transitionDuration: ".12s" },
+            ...resalte,
           }}
         >
           {afuera ? (
@@ -268,7 +379,7 @@ function Lomo({ libro, indice, onOpen, acostado = false, arrastre = null, levant
 }
 
 /** Lo que se ve al tocar un lomo: título, dónde está y qué se puede hacer. */
-function TarjetaLibro({ libro, anchor, onClose }) {
+function TarjetaLibro({ libro, anchor, acostados, espacios, onClose }) {
   const perfil = useSelector(selectPerfil);
   const [sacar, sacarState] = useOperacion(useSacarLibroMutation);
   const [error, setError] = useState(null);
@@ -302,6 +413,49 @@ function TarjetaLibro({ libro, anchor, onClose }) {
           </Button>
         )}
       </Stack>
+      {espacios && (espacios.antes || espacios.despues) && (
+        <Box sx={{ mt: 1.5, pt: 1, borderTop: "1px solid", borderColor: "divider" }}>
+          <Typography variant="caption" color="text.secondary" component="p">
+            {acostados ? "Para separarlo en otra pila" : "Para separar tandas en el estante"}
+          </Typography>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.5, flexWrap: "wrap" }}>
+            {[["antes", acostados ? "Otra pila debajo" : "Espacio a la izquierda"], ["despues", acostados ? "Otra pila encima" : "Espacio a la derecha"]].map(([lado, texto]) => {
+              const e = espacios[lado];
+              return e && (
+                <Button
+                  key={lado} size="small" variant={e.puesto ? "contained" : "outlined"} color={e.puesto ? "primary" : "inherit"}
+                  aria-pressed={e.puesto} startIcon={<SpaceBarIcon />} onClick={() => { onClose(); e.alternar(); }}
+                >
+                  {texto}
+                </Button>
+              );
+            })}
+          </Stack>
+        </Box>
+      )}
+    </Popover>
+  );
+}
+
+/** Lo que se ve al tocar un espacio entre tandas: qué es y cómo quitarlo. */
+function TarjetaEspacio({ anchor, acostados, onQuitar, onClose }) {
+  const nombre = acostados ? "Corte entre pilas" : "Espacio entre tandas";
+  return (
+    <Popover
+      open anchorEl={anchor} onClose={onClose}
+      anchorOrigin={{ vertical: "top", horizontal: "center" }} transformOrigin={{ vertical: "bottom", horizontal: "center" }}
+      slotProps={{ paper: { role: "dialog", "aria-label": nombre, sx: { p: 2, maxWidth: 300, borderRadius: 3, border: "1px solid", borderColor: "divider" } } }}
+    >
+      <Typography variant="h4" component="p">{nombre}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+        {acostados ? "Los libros de un lado y del otro están en pilas distintas." : "Un hueco en el estante para separar los libros en tandas."}
+        {onQuitar ? " Para moverlo, arrastralo." : ""}
+      </Typography>
+      {onQuitar && (
+        <Button size="small" variant="outlined" color="inherit" onClick={onQuitar} sx={{ mt: 1.5 }} autoFocus>
+          {acostados ? "Quitar el corte" : "Quitar el espacio"}
+        </Button>
+      )}
     </Popover>
   );
 }

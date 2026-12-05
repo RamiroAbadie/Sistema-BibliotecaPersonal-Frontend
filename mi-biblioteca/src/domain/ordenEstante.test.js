@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  SEPARADOR, enOrdenDelEstante, indiceDestino, insertarEn, lugarEnEstante, mismoOrden, moverA, ordenDeSecuencia, ponerEnHueco,
-  secuenciaDeFila, separarPorLugar, suLugarTexto,
+  SEPARADOR, alternarEspacioAntes, enOrdenDelEstante, esEspacio, indiceDestino, insertarEn, lugarEnEstante, mismoOrden, moverA,
+  normalizarSecuencia, nuevoEspacio, ordenDeSecuencia, paraGuardar, ponerEnHueco, secuenciaDeFila, separarPorLugar, suLugarTexto,
 } from "./ordenEstante";
 import { groupByShelf } from "./location";
 
@@ -113,5 +113,48 @@ describe("arrastrar lomos", () => {
     expect(indiceDestino(cajas, { x: 125, y: 100 }, true)).toBe(3);
     expect(indiceDestino(cajas, { x: 115, y: 100 }, true)).toBe(2);
     expect(indiceDestino([], { x: 0, y: 0 }, true)).toBe(0);
+  });
+});
+
+describe("espacios entre tandas", () => {
+  const S = SEPARADOR;
+  const conEspacio = (l) => ({ ...l, espacioAntes: true });
+  // Tandas: [Ficciones Rayuela] · [Cuentos] · [Final]; el espacio de Ficciones (primero) no cuenta
+  const catalogo = [conEspacio(ficciones), rayuela, conEspacio(libro(6, "Cuentos", 7)), conEspacio(libro(7, "Final", 9)), aleph];
+
+  it("la fila los muestra antes del libro que empieza cada tanda", () => {
+    expect(secuenciaDeFila(catalogo)).toEqual([2, 1, "espacio-6", 6, "espacio-7", 7, S, 3]);
+    expect(paraGuardar(secuenciaDeFila(catalogo))).toEqual({ libros: [2, 1, 6, 7], espacios: [6, 7] });
+  });
+
+  it("se guardan limpios: ni al principio, ni al final, ni dos seguidos, ni entre los sin lugar", () => {
+    const a = nuevoEspacio(), b = nuevoEspacio(), c = nuevoEspacio(), d = nuevoEspacio();
+    expect(esEspacio(a)).toBe(true);
+    expect(esEspacio(1)).toBe(false);
+    expect(normalizarSecuencia([a, 2, b, c, 1, d, S, 3, nuevoEspacio(), 4])).toEqual([2, "espacio-1", 1, S, 3, 4]);
+    expect(paraGuardar([a, 2, b, c, 1, d, S, 3])).toEqual({ libros: [2, 1], espacios: [1] });
+    expect(paraGuardar([2, 1])).toEqual({ libros: [2, 1], espacios: [] });
+  });
+
+  it("mover o sacar un espacio cambia el orden; renombrarlo no", () => {
+    expect(mismoOrden([2, "espacio-1", 1, S], [2, nuevoEspacio(), 1, S])).toBe(true);
+    expect(mismoOrden([2, "espacio-1", 1, S], [2, 1, S])).toBe(false);
+    expect(mismoOrden([2, 1, nuevoEspacio(), S], [2, 1, S])).toBe(true); // uno al final no cuenta
+  });
+
+  it("se pone y se saca el espacio antes de un libro", () => {
+    const con = alternarEspacioAntes([2, 1, 6, S, 3], 1);
+    expect(paraGuardar(con)).toEqual({ libros: [2, 1, 6], espacios: [1] });
+    expect(alternarEspacioAntes(normalizarSecuencia(con), 1)).toEqual([2, 1, 6, S, 3]);
+    expect(alternarEspacioAntes([2, 1], 99)).toEqual([2, 1]);
+  });
+
+  it("la ficha dice en qué tanda está; acostados, cada tanda es una pila", () => {
+    expect(suLugarTexto(lugarEnEstante(catalogo[2], catalogo), "BIBLIOTECA")).toBe("3.º desde la izquierda, en la 2.ª tanda, entre «Rayuela» y «Final»");
+    expect(suLugarTexto(lugarEnEstante(rayuela, catalogo), "BIBLIOTECA")).toBe("2.º desde la izquierda, en la 1.ª tanda, entre «Ficciones» y «Cuentos»");
+    expect(suLugarTexto(lugarEnEstante(rayuela, catalogo), "PILA")).toBe("2.º desde abajo de la 1.ª pila, sobre «Ficciones»");
+    expect(suLugarTexto(lugarEnEstante(catalogo[3], catalogo), "MESA")).toBe("1.º desde abajo de la 3.ª pila");
+    // Sin espacios, como siempre
+    expect(lugarEnEstante(rayuela, [rayuela, ficciones]).tanda).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SEPARADOR, indiceDestino, insertarEn, mismoOrden } from "../domain/ordenEstante";
+import { SEPARADOR, esEspacio, indiceDestino, insertarEn, mismoOrden } from "../domain/ordenEstante";
 
 /** En pantalla táctil, cuánto hay que mantener apretado un lomo para levantarlo. */
 export const ESPERA_TACTIL = 320;
@@ -20,7 +20,7 @@ const BORDE = 48;
  * hacerle lugar. La fila se desliza sola cerca de los bordes.
  *
  * secuencia: la de la fila (secuenciaDeFila). Al soltar, si cambió el orden,
- * onSoltar(secuenciaNueva, idLibro). Devuelve { arrastre, filaRef,
+ * onSoltar(secuenciaNueva, id) (id: el libro o el espacio arrastrado). Devuelve { arrastre, filaRef,
  * separadorRef, lomo(id) }: lomo(id) son las props del contenedor de cada lomo.
  */
 export function useArrastreDeLomos({ secuencia, acostados, habilitado, onSoltar }) {
@@ -81,7 +81,7 @@ function crearGesto({ filaRef, separadorRef, elementos, props, setArrastre }) {
       const el = t === SEPARADOR ? separadorRef.current : elementos.current.get(t);
       if (!el) return; // todavía no se dibujó: en el próximo movimiento
       const r = el.getBoundingClientRect();
-      cajas.push({ cx: r.left + r.width / 2, cy: r.top + r.height / 2, separador: t === SEPARADOR });
+      cajas.push({ cx: r.left + r.width / 2, cy: r.top + r.height / 2, separador: t === SEPARADOR || esEspacio(t) });
     }
     const nueva = insertarEn(actual.secuencia, g.id, indiceDestino(cajas, { x: g.x, y: g.y }, props.current.acostados));
     if (nueva.some((t, i) => t !== actual.secuencia[i])) {

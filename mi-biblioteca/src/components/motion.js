@@ -85,6 +85,17 @@ export const destello = { animation: `${destelloKf} 2.4s ease-out` };
 /** Anillo que se expande dos veces: «acá está». Sin fill: al terminar vuelve la sombra propia. */
 export const pulso = { animation: `${pulsoKf} 1.1s ${EASE} .25s 2` };
 
+/** El mismo anillo, unas veces más: para el libro que se vino a buscar. */
+export const pulsoLargo = { animation: `${pulsoKf} 1.1s ${EASE} .5s 4` };
+
+const apagadoKf = keyframes`
+  0%, 55% { opacity: .35; }
+  100%    { opacity: 1; }
+`;
+
+/** Los demás se apagan un rato y vuelven: así el que se busca salta a la vista. */
+export const apagadoUnRato = { animation: `${apagadoKf} 3.2s ease-out backwards` };
+
 /**
  * Tarjeta que se levanta al pasar el mouse y se hunde al tocarla.
  * El hover solo en dispositivos con mouse: en el celular no queda «pegado».

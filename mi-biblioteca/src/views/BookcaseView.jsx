@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Box, Button, Collapse, Grid, Stack, Typography } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
@@ -8,6 +8,7 @@ import AddIcon from "@mui/icons-material/Add";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import FormatListBulletedIcon from "@mui/icons-material/FormatListBulleted";
 import ReorderIcon from "@mui/icons-material/Reorder";
+import PlaceIcon from "@mui/icons-material/Place";
 import { useBorrarBibliotecaMutation, useGetBibliotecasQuery, useGetLibrosQuery } from "../api/api";
 import { toApiError } from "../api/errors";
 import BibliotecaDialog from "../components/BibliotecaDialog";
@@ -22,13 +23,16 @@ import { plural } from "../domain/text";
 import { deLaParte, groupByShelf, parteTexto, posicionTexto } from "../domain/location";
 import { conGrilla, esColumnaSimple, ordenLectura, tipoDe } from "../domain/muebles";
 import { estaAfuera } from "../domain/estado";
-import { separarPorLugar } from "../domain/ordenEstante";
+import { lugarEnEstante, separarPorLugar, suLugarTexto } from "../domain/ordenEstante";
 import { loadListasAbiertas, saveListasAbiertas } from "../domain/storage";
 
 export default function BookcaseView() {
   const { id } = useParams();
   const { hash } = useLocation();
   const navigate = useNavigate();
+  // ?libro=12: el libro que se vino a buscar desde su ficha (solo si tiene su lugar en el estante)
+  const [params, setParams] = useSearchParams();
+  const buscadoId = Number(params.get("libro")) || null;
   const bibliotecas = useGetBibliotecasQuery();
   const libros = useGetLibrosQuery();
   const [editando, setEditando] = useState(false);
@@ -77,6 +81,10 @@ export default function BookcaseView() {
   const activoId = biblioteca.estantes.find((s) => s.estante === activo)?.idUbicacion;
   const deDonde = (s) => (parteTexto(s) ? deLaParte(s) : `de ${biblioteca.nombre}`);
   const enOrden = biblioteca.estantes.find((s) => s.idUbicacion === ordenando);
+  const buscado = libros.data.find((l) => l.idLibro === buscadoId && l.ubicacion?.idBiblioteca === biblioteca.idBiblioteca);
+  const lugarBuscado = buscado ? lugarEnEstante(buscado, libros.data) : null;
+  const resaltado = lugarBuscado ? buscado : null;
+  const listo = () => setParams({}, { replace: true });
 
   return (
     <Stack spacing={3}>
@@ -100,11 +108,11 @@ export default function BookcaseView() {
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 4 }}>
           <Box sx={{ position: { md: "sticky" }, top: { md: 92 }, maxWidth: { xs: 260, md: "none" }, mx: { xs: "auto", md: 0 }, ...entrada(1) }}>
-            <BookcaseDiagram biblioteca={biblioteca} booksByShelf={porEstante} highlightId={activoId} onSelect={varias ? irA : undefined} size="lg" />
+            <BookcaseDiagram biblioteca={biblioteca} booksByShelf={porEstante} highlightId={activoId} libroResaltado={resaltado?.idLibro} onSelect={varias ? irA : undefined} size="lg" />
             <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1, textAlign: "center" }}>
               {varias && <>Tocá {t.femenino ? "una" : "un"} {t.parte} para ir a sus libros. {t.femenino ? "La" : "El"} 1 es {t.femenino ? "la" : "el"} de abajo{columna ? "" : " a la izquierda"}.<br /></>}
               Tocá un {biblioteca.tipo === "MESA" || biblioteca.tipo === "PILA" ? "libro" : "lomo"} para ver el libro.<br />
-              Para ponerlo en su lugar, arrastralo (en el celular, mantenelo apretado y movelo).
+              Para ponerlo en su lugar, arrastralo (en el celular, mantenelo apretado y movelo). {biblioteca.tipo === "MESA" || biblioteca.tipo === "PILA" ? "Para separarlos en pilas, tocá uno." : "Para separar tandas, tocalo y dejá un espacio."}
             </Typography>
           </Box>
         </Grid>
@@ -126,9 +134,24 @@ export default function BookcaseView() {
                       {plural(lista.length - fuera, "libro")}{fuera > 0 ? ` · ${fuera} fuera del estante` : ""}
                     </Typography>
                   </Box>
+                  {resaltado?.ubicacion.idUbicacion === s.idUbicacion && (
+                    <Box role="status" sx={{
+                      display: "flex", alignItems: "center", gap: 1, mb: 1.5, pl: 1.5, pr: 0.5, py: 0.5, borderRadius: 2,
+                      border: "1px solid", borderColor: "primary.main", bgcolor: "background.paper", ...entrada(0),
+                    }}>
+                      <PlaceIcon aria-hidden color="primary" />
+                      <Typography sx={{ flex: 1, minWidth: 0, py: 0.5 }}>
+                        <b>«{resaltado.titulo}»</b> {estaAfuera(resaltado) ? "va acá (ahora está afuera)" : "está acá"}: {suLugarTexto(lugarBuscado, biblioteca.tipo)}
+                      </Typography>
+                      <Button size="small" onClick={listo}>Listo</Button>
+                    </Box>
+                  )}
                   {/* El estante al que se llegó (desde la ficha o tocándolo en el mueble) late para ubicarlo */}
                   <Box sx={{ mb: 1.5, borderRadius: "8px 8px 4px 4px", ...(activo === s.estante ? pulso : {}) }}>
-                    <ShelfRow deDonde={deDonde(s)} libros={lista} tipo={biblioteca.tipo} color={biblioteca.color} colorEstante={s.color} idUbicacion={s.idUbicacion} ordenable={lista.length > 1} />
+                    <ShelfRow
+                      deDonde={deDonde(s)} libros={lista} tipo={biblioteca.tipo} color={biblioteca.color} colorEstante={s.color}
+                      idUbicacion={s.idUbicacion} ordenable={lista.length > 1} resaltadoId={resaltado?.idLibro}
+                    />
                   </Box>
                   {lista.length ? (
                     <ListaPlegable
@@ -142,7 +165,7 @@ export default function BookcaseView() {
                         </Button>
                       )}
                     >
-                      <ListaDeLibros libros={ubicados.length ? ubicados : sinLugar} />
+                      <ListaDeLibros libros={ubicados.length ? ubicados : sinLugar} conTandas={ubicados.length > 0} />
                       {ubicados.length > 0 && sinLugar.length > 0 && (
                         <>
                           <Typography variant="overline" component="h3" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
@@ -223,10 +246,15 @@ function ListaPlegable({ id, abierta, onToggle, cantidad, extra, children }) {
   );
 }
 
-function ListaDeLibros({ libros }) {
+/** conTandas: los ubicados, con una línea donde empieza cada tanda (un espacio en el estante). */
+function ListaDeLibros({ libros, conTandas = false }) {
   return (
     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, pt: 1, display: "grid", gap: 1, gridTemplateColumns: "minmax(0, 1fr)" }}>
-      {libros.map((l) => <li key={l.idLibro}><BookListItem libro={l} showLocation={false} /></li>)}
+      {libros.map((l, i) => (
+        <Box component="li" key={l.idLibro} sx={conTandas && i > 0 && l.espacioAntes ? { mt: 1, pt: 2, borderTop: "2px dashed", borderColor: "divider" } : undefined}>
+          <BookListItem libro={l} showLocation={false} />
+        </Box>
+      ))}
     </Box>
   );
 }

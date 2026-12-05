@@ -1,10 +1,11 @@
 import { Box, ButtonBase, Typography } from "@mui/material";
 import { spineColor, spineHeight, spineWidth } from "../domain/spines";
 import { estaAfuera } from "../domain/estado";
+import { tieneLugar } from "../domain/ordenEstante";
 import { CELDA, PROPORCION_MAX, areaCss, conGrilla, dimensiones, ordenLectura, paleta, posicionTexto, tipoDe } from "../domain/muebles";
 import { parteTexto } from "../domain/location";
 import { plural } from "../domain/text";
-import { EASE, EASE_REBOTE, pulso } from "./motion";
+import { EASE, EASE_REBOTE, pulso, pulsoLargo } from "./motion";
 
 const MEDIDAS = {
   sm: { altoMax: 130, marco: 2, tabla: 3, lomo: 4, chato: 3, patas: 10, maxLomos: 14 },
@@ -22,10 +23,12 @@ const MEDIDAS = {
  * afuera: es su lugar, pero no está). Si recibe onSelect, cada parte es un
  * botón (accesible por teclado); si no, es una imagen con descripción.
  *
- * booksByShelf: { [idUbicacion]: libro[] } opcional para dibujar lomos reales.
- * Solo se dibujan los presentes: los que están afuera no ocupan lugar.
+ * booksByShelf: { [idUbicacion]: libro[] } opcional para dibujar lomos reales,
+ * en el orden del estante y con los espacios entre tandas. Solo se dibujan
+ * los presentes: los que están afuera no ocupan lugar. libroResaltado: el
+ * lomo de ese libro se marca (y los demás de su estante se apagan).
  */
-export default function BookcaseDiagram({ biblioteca, highlightId, ausente = false, onSelect, booksByShelf, size = "md" }) {
+export default function BookcaseDiagram({ biblioteca, highlightId, ausente = false, onSelect, booksByShelf, libroResaltado = null, size = "md" }) {
   const m = MEDIDAS[size] ?? MEDIDAS.md;
   const estantes = conGrilla(biblioteca.estantes);
   const { columnas, filas } = dimensiones(estantes);
@@ -71,7 +74,7 @@ export default function BookcaseDiagram({ biblioteca, highlightId, ausente = fal
           const count = books?.length ?? s.cantidadLibros ?? 0;
           const fuera = booksByShelf ? (booksByShelf[s.idUbicacion]?.length ?? 0) - count : s.cantidadFuera ?? 0;
           const libros = books
-            ? books.slice(0, m.maxLomos).map((b) => ({ key: b.idLibro, color: spineColor(b.titulo), w: spineWidth(b.paginas), h: spineHeight(b.titulo) }))
+            ? lomitosDe(booksByShelf[s.idUbicacion], m.maxLomos, libroResaltado)
             : Array.from({ length: Math.min(count, m.maxLomos) }, (_, i) => ({ key: i, color: spineColor(`${s.idUbicacion}-${i}`), w: 1, h: 0.7 + ((i * 37) % 30) / 100 }));
           const nombre = parteTexto(s) ?? biblioteca.nombre;
           const etiqueta = `${nombre}: ${plural(count, "libro")}${fuera > 0 ? ` y ${fuera} fuera del estante` : ""}`;
@@ -160,15 +163,48 @@ const ESTILO = {
   }),
 };
 
+/**
+ * Los lomitos de un estante: los presentes, en orden, con un espacio antes del
+ * que empieza una tanda (si el que la empezaba está afuera, el espacio queda
+ * igual). Se cortan en max, pero el resaltado entra siempre.
+ */
+function lomitosDe(todos, max, resaltado) {
+  const r = [];
+  let pendiente = false, huboUbicados = false;
+  for (const b of todos) {
+    if (!tieneLugar(b)) pendiente = false;
+    else {
+      if (b.espacioAntes && huboUbicados) pendiente = true;
+      huboUbicados = true;
+    }
+    if (estaAfuera(b)) continue;
+    r.push({
+      key: b.idLibro, color: spineColor(b.titulo), w: spineWidth(b.paginas), h: spineHeight(b.titulo),
+      espacio: pendiente && r.length > 0, resaltado: b.idLibro === resaltado,
+    });
+    pendiente = false;
+  }
+  const i = r.findIndex((x) => x.resaltado);
+  return i >= max ? [...r.slice(0, max - 1), r[i]] : r.slice(0, max);
+}
+
 function Lomos({ libros, m, apagado }) {
+  const conResaltado = libros.some((sp) => sp.resaltado);
   return (
     <Box aria-hidden sx={{ display: "flex", alignItems: "flex-end", gap: "2px", flex: 1, overflow: "hidden", px: 0.5, pt: "12%" }}>
       {libros.map((sp, i) => (
         <Box key={sp.key} className="lomito" style={{ transitionDelay: `${Math.min(i, 20) * 14}ms` }} sx={{
           transformOrigin: "bottom center", transition: `transform .3s ${EASE_REBOTE}, opacity .25s`,
           width: m.lomo * sp.w, flexShrink: 0, bgcolor: sp.color, borderRadius: "2px 2px 0 0",
-          height: `${Math.round(sp.h * 100)}%`, opacity: apagado,
+          height: `${Math.round(sp.h * 100)}%`, opacity: conResaltado && !sp.resaltado ? 0.4 : apagado,
           backgroundImage: "linear-gradient(90deg, rgba(0,0,0,.25), rgba(255,255,255,.18) 35%, rgba(0,0,0,.2))",
+          // un espacio entre tandas
+          ...(sp.espacio ? { ml: `${Math.round(m.lomo * 1.4)}px` } : {}),
+          // el libro buscado: con un borde claro que se ve sobre el estante marcado, y latiendo
+          ...(sp.resaltado ? {
+            position: "relative", zIndex: 1, opacity: 1, height: `${Math.min(100, Math.round(sp.h * 100) + 6)}%`,
+            outline: "2px solid var(--mui-palette-background-paper)", outlineOffset: 0, ...pulsoLargo,
+          } : {}),
         }} />
       ))}
     </Box>

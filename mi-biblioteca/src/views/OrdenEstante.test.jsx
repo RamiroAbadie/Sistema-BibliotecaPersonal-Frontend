@@ -55,7 +55,11 @@ beforeEach(() => {
     }
     if (req.method === "PUT" && path === "/api/bibliotecas/estantes/11/orden") {
       if (respuestaOrden) return respuestaOrden();
-      libros = libros.map((l) => ({ ...l, posicion: body.libros.includes(l.idLibro) ? body.libros.indexOf(l.idLibro) + 1 : null }));
+      libros = libros.map((l) => ({
+        ...l,
+        posicion: body.libros.includes(l.idLibro) ? body.libros.indexOf(l.idLibro) + 1 : null,
+        espacioAntes: body.libros.indexOf(l.idLibro) > 0 && (body.espacios ?? []).includes(l.idLibro),
+      }));
       return json(200, libros);
     }
     return json(404, { status: 404, code: "NO_ENCONTRADO", message: "No encontrado" });
@@ -78,8 +82,10 @@ function renderApp(path) {
   );
 }
 
-const lomos = () => within(screen.getByRole("list", { name: "Lomos del estante 1" }))
-  .getAllByRole("button").map((b) => b.getAttribute("aria-label").split(",")[0]);
+const fila = () => screen.getByRole("list", { name: "Lomos del estante 1" });
+const lomos = () => within(fila()).getAllByRole("button").map((b) => b.getAttribute("aria-label").split(",")[0])
+  .filter((t) => t !== "Espacio entre tandas");
+const conEspacios = () => within(fila()).getAllByRole("button").map((b) => b.getAttribute("aria-label").split(",")[0]);
 const enDialogo = (nombre) => within(within(screen.getByRole("dialog")).getByRole("list", { name: nombre }))
   .getAllByRole("listitem").map((li) => li.textContent.replace(/^\d+/, ""));
 
@@ -114,7 +120,7 @@ describe("Orden dentro del estante", () => {
 
     await user.click(within(dialogo).getByRole("button", { name: "Guardar el orden (3 libros)" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(pedidos.find((p) => p.method === "PUT").body).toEqual({ libros: [2, 1, 3] });
+    expect(pedidos.find((p) => p.method === "PUT").body).toEqual({ libros: [2, 1, 3], espacios: [] });
 
     // El estante dibujado sigue el orden y Bestiario, sin lugar, va después
     await waitFor(() => expect(lomos()).toEqual(["Ficciones", "Rayuela", "El Aleph", "Bestiario"]));
@@ -142,7 +148,60 @@ describe("Orden dentro del estante", () => {
     await waitFor(() => expect(enDialogo("En su lugar")).toEqual(["Rayuela"]));
     await user.click(within(dialogo).getByRole("button", { name: "Guardar el orden (1 libro)" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(pedidos.filter((p) => p.method === "PUT").at(-1).body).toEqual({ libros: [1] });
+    expect(pedidos.filter((p) => p.method === "PUT").at(-1).body).toEqual({ libros: [1], espacios: [] });
+  });
+
+  it("se dejan espacios entre tandas: en el diálogo, desde la tarjeta del lomo, y se quitan", async () => {
+    const user = userEvent.setup();
+    renderApp("/estantes/1");
+    await screen.findByRole("heading", { name: "Estante 1" });
+    await user.click(screen.getAllByRole("button", { name: "Ordenar" })[0]);
+    const dialogo = screen.getByRole("dialog");
+    // Tanda 1: Rayuela, Ficciones · tanda 2: Bestiario
+    await user.click(within(dialogo).getByRole("button", { name: "Poner «Rayuela» al final" }));
+    await user.click(within(dialogo).getByRole("button", { name: "Poner «Ficciones» al final" }));
+    await user.click(within(dialogo).getByRole("button", { name: "Dejar un espacio" }));
+    expect(within(dialogo).queryByRole("button", { name: "Dejar un espacio" })).not.toBeInTheDocument(); // dos seguidos no
+    await user.click(within(dialogo).getByRole("button", { name: "Poner «Bestiario» al final" }));
+    expect(enDialogo("En su lugar")).toEqual(["Rayuela", "Ficciones", "Espacio entre tandas", "Bestiario"]);
+    await user.click(within(dialogo).getByRole("button", { name: "Guardar el orden (3 libros)" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(pedidos.filter((p) => p.method === "PUT").at(-1).body).toEqual({ libros: [1, 2, 4], espacios: [4] });
+    await waitFor(() => expect(conEspacios()).toEqual(["Rayuela", "Ficciones", "Espacio entre tandas", "Bestiario", "El Aleph"]));
+
+    // Desde la tarjeta del lomo: otro espacio entre Rayuela y Ficciones
+    await user.click(within(fila()).getByRole("button", { name: /^Rayuela,/ }));
+    const tarjeta = screen.getByRole("dialog", { name: "Rayuela" });
+    expect(within(tarjeta).queryByRole("button", { name: "Espacio a la izquierda" })).not.toBeInTheDocument(); // es el primero
+    await user.click(within(tarjeta).getByRole("button", { name: "Espacio a la derecha" }));
+    await waitFor(() => expect(pedidos.filter((p) => p.method === "PUT").at(-1).body).toEqual({ libros: [1, 2, 4], espacios: [2, 4] }));
+
+    // Tocando un espacio, se quita
+    await waitFor(() => expect(conEspacios()).toEqual(["Rayuela", "Espacio entre tandas", "Ficciones", "Espacio entre tandas", "Bestiario", "El Aleph"]));
+    await user.click(within(fila()).getAllByRole("button", { name: "Espacio entre tandas" })[1]);
+    await user.click(within(screen.getByRole("dialog", { name: "Espacio entre tandas" })).getByRole("button", { name: "Quitar el espacio" }));
+    await waitFor(() => expect(pedidos.filter((p) => p.method === "PUT").at(-1).body).toEqual({ libros: [1, 2, 4], espacios: [2] }));
+  });
+
+  it("desde la ficha, «Ver el estante» lleva al libro con lugar y lo marca", async () => {
+    libros = libros.map((l) => ({ ...l, posicion: { 2: 1, 1: 2, 3: 3 }[l.idLibro] ?? null }));
+    const user = userEvent.setup();
+    renderApp("/libros/1");
+    const ver = await screen.findByRole("link", { name: "Ver el estante" });
+    expect(ver).toHaveAttribute("href", "/estantes/1?libro=1#estante-1");
+    await user.click(ver);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("«Rayuela» está acá: 2.º desde la izquierda, entre «Ficciones» y «El Aleph»");
+    const marcado = within(fila()).getAllByRole("listitem").find((li) => li.getAttribute("aria-current"));
+    expect(within(marcado).getByRole("button")).toHaveAccessibleName(/^Rayuela,/);
+    await user.click(screen.getByRole("button", { name: "Listo" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(within(fila()).getAllByRole("listitem").some((li) => li.getAttribute("aria-current"))).toBe(false);
+  });
+
+  it("sin lugar en el estante, «Ver el estante» lleva solo al estante", async () => {
+    renderApp("/libros/1");
+    expect(await screen.findByRole("link", { name: "Ver el estante" })).toHaveAttribute("href", "/estantes/1#estante-1");
   });
 
   it("la ficha dice el lugar del libro con sus vecinos", async () => {

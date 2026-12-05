@@ -379,6 +379,34 @@ test("ordenar un estante como está en la realidad, sin ubicar a todos", async (
   await expect(page.getByRole("dialog", { name: `Pedro Páramo ${P}` })).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // Tandas: un espacio entre Bestiario y Pedro Páramo, desde la tarjeta del lomo
+  await lomo("Bestiario").click();
+  await page.getByRole("dialog", { name: `Bestiario ${P}` }).getByRole("button", { name: "Espacio a la derecha" }).click();
+  await expect.poll(async () => (await getLibro(request, libros["Pedro Páramo"].idLibro)).espacioAntes).toBe(true);
+  const espacio = page.getByRole("list", { name: "Lomos del estante 1" }).getByRole("button", { name: "Espacio entre tandas" });
+  await expect(espacio).toHaveCount(1);
+  await shot(page, info, "o07-con-tandas");
+
+  // Desde la ficha, «Ver el estante» lleva hasta el libro y lo marca
+  await page.goto(`/libros/${libros["Pedro Páramo"].idLibro}`);
+  await expect(page.getByText(`3.º desde la izquierda, en la 2.ª tanda, a la derecha de «Bestiario ${P}»`)).toBeVisible();
+  await page.getByRole("link", { name: "Ver el estante" }).click();
+  await expect(page).toHaveURL(new RegExp(`\\?libro=${libros["Pedro Páramo"].idLibro}#estante-1$`));
+  await expect(page.getByRole("status")).toContainText(`«Pedro Páramo ${P}» está acá: 3.º desde la izquierda, en la 2.ª tanda`);
+  await expect(page.locator('[aria-current="true"]').getByRole("button")).toHaveAccessibleName(new RegExp(`^Pedro Páramo ${P}`));
+  await expect(lomo("Pedro Páramo")).toBeInViewport();
+  await page.waitForTimeout(1200);
+  await shot(page, info, "o08-libro-marcado");
+  await page.getByRole("button", { name: "Listo" }).click();
+  await expect(page.getByRole("status")).toBeHidden();
+
+  // El espacio se arrastra como un lomo: más allá del sujetalibros, se quita
+  await page.getByRole("list", { name: "Lomos del estante 1" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const filaFin = await page.getByRole("list", { name: "Lomos del estante 1" }).boundingBox();
+  await arrastrar(page, info, espacio, { x: filaFin.x + filaFin.width - 40, y: filaFin.y + filaFin.height / 2 });
+  await expect.poll(async () => (await getLibro(request, libros["Pedro Páramo"].idLibro)).espacioAntes).toBe(false);
+  await expect(espacio).toHaveCount(0);
+
   // Mudado a otro estante, pierde su lugar; en el de antes los demás siguen en orden
   await ok(await request.patch(`/api/libros/${libros.Rayuela.idLibro}/ubicacion`, {
     headers: { "X-Perfil-Id": String(ramiro.idUsuario) }, data: { ubicacionId: estanteN(casa, 2) },

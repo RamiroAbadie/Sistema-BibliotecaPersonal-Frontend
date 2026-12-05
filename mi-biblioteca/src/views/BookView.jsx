@@ -30,7 +30,7 @@ import ReturnBookDialog from "../components/ReturnBookDialog";
 import TakeOutDialog from "../components/TakeOutDialog";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { entrada } from "../components/motion";
-import { locationLabel, parteTexto, posicionTexto } from "../domain/location";
+import { groupByShelf, locationLabel, parteTexto, posicionTexto } from "../domain/location";
 import { autoresTexto } from "../domain/bookForm";
 import { estaAfuera, estadoTexto, lugarTexto } from "../domain/estado";
 import { haceCuanto, plural } from "../domain/text";
@@ -75,8 +75,12 @@ export default function BookView() {
   // En el orden del estante (los que tienen lugar primero)
   const vecinos = enOrdenDelEstante(libros.data.filter((l) => l.ubicacion?.idUbicacion === libro.ubicacion?.idUbicacion))
     .filter((l) => l.idLibro !== libro.idLibro);
-  const suLugar = suLugarTexto(lugarEnEstante(libro, libros.data), libro.ubicacion?.tipo);
-  const verEstante = biblioteca ? `/estantes/${biblioteca.idBiblioteca}#estante-${libro.ubicacion.estante}` : null;
+  const lugar = lugarEnEstante(libro, libros.data);
+  const suLugar = suLugarTexto(lugar, libro.ubicacion?.tipo);
+  // Con su lugar en el estante, «Ver el estante» lleva hasta el libro y lo marca
+  const verEstante = biblioteca
+    ? `/estantes/${biblioteca.idBiblioteca}${lugar ? `?libro=${libro.idLibro}` : ""}#estante-${libro.ubicacion.estante}`
+    : null;
 
   const loEstoyLeyendo = async () => {
     setConflicto(null);
@@ -161,6 +165,8 @@ export default function BookView() {
                 <Box sx={{ width: { xs: 100, sm: 150 }, flexShrink: 0 }}>
                   <BookcaseDiagram
                     biblioteca={biblioteca} highlightId={libro.ubicacion.idUbicacion} ausente={afuera}
+                    booksByShelf={groupByShelf(libros.data.filter((l) => l.ubicacion?.idBiblioteca === biblioteca.idBiblioteca))}
+                    libroResaltado={lugar && !afuera ? libro.idLibro : null}
                     size={biblioteca.estantes.length > 7 && (biblioteca.tipo ?? "BIBLIOTECA") === "BIBLIOTECA" ? "sm" : "md"}
                   />
                 </Box>
