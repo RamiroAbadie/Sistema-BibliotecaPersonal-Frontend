@@ -79,3 +79,56 @@ export function ponerEnHueco(lista, id, hueco) {
   const destino = i >= 0 && i < hueco ? hueco - 1 : hueco;
   return [...sin.slice(0, destino), id, ...sin.slice(destino)];
 }
+
+// ── Arrastrar lomos en el estante dibujado ──────────────────────────────────
+// La fila es una secuencia: los IDs con lugar, el sujetalibros (SEPARADOR) y
+// los sin lugar. Soltar un libro a la izquierda del sujetalibros le da lugar;
+// a la derecha, lo deja sin lugar.
+
+export const SEPARADOR = "sujetalibros";
+
+/** La secuencia de la fila tal como se muestra. */
+export function secuenciaDeFila(libros) {
+  const { ubicados, sinLugar } = separarPorLugar(libros);
+  return [...ubicados.map((l) => l.idLibro), SEPARADOR, ...sinLugar.map((l) => l.idLibro)];
+}
+
+/** El orden que se guarda: lo que queda a la izquierda del sujetalibros. */
+export const ordenDeSecuencia = (secuencia) => {
+  const i = secuencia.indexOf(SEPARADOR);
+  return i < 0 ? [...secuencia] : secuencia.slice(0, i);
+};
+
+export const mismoOrden = (a, b) => {
+  const x = ordenDeSecuencia(a), y = ordenDeSecuencia(b);
+  return x.length === y.length && x.every((id, i) => id === y[i]);
+};
+
+/** El elemento llevado al índice dado entre los demás. */
+export function insertarEn(secuencia, id, indice) {
+  const resto = secuencia.filter((x) => x !== id);
+  const i = Math.max(0, Math.min(indice, resto.length));
+  return [...resto.slice(0, i), id, ...resto.slice(i)];
+}
+
+/**
+ * Dónde cae el libro arrastrado: su índice entre los demás elementos de la
+ * fila. cajas: los centros ({ cx, cy, separador? }) de los demás, en orden.
+ *  - De pie: cuenta cuántos quedan a la izquierda del puntero (estable: al
+ *    pasar a uno, ese se corre para el otro lado y no vuelve a cruzarse).
+ *  - Acostados (en pilas que suben): el más cercano; si el puntero está más
+ *    arriba que su centro, va después (encima). Con el sujetalibros se mira
+ *    solo si está a su izquierda o a su derecha.
+ */
+export function indiceDestino(cajas, punto, acostados) {
+  if (!acostados) return cajas.filter((c) => c.cx < punto.x).length;
+  if (!cajas.length) return 0;
+  let mejor = 0, distancia = Infinity;
+  cajas.forEach((c, i) => {
+    const d = (c.cx - punto.x) ** 2 + (c.cy - punto.y) ** 2;
+    if (d < distancia) { distancia = d; mejor = i; }
+  });
+  const c = cajas[mejor];
+  const despues = c.separador ? punto.x > c.cx : punto.y < c.cy;
+  return despues ? mejor + 1 : mejor;
+}

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { comoPerfil, otraPersona, perfilPorNombre, shot } from "./apoyo";
+import { SHOTS, comoPerfil, otraPersona, perfilPorNombre, shot } from "./apoyo";
 
 // Recorridos con los cuatro perfiles de la casa. Requiere el stack de prueba
 // levantado con PERFILES=Ramiro,Luli,Alejandro,Teresa (ver README).
@@ -308,7 +308,7 @@ test("estante lleno: todos los libros se encuentran", async ({ page, request }, 
 });
 
 test("ordenar un estante como está en la realidad, sin ubicar a todos", async ({ page, request }, info) => {
-  const P = `· orden ${info.project.name}`; // títulos propios: libro() reutiliza por título
+  const P = `· orden ${Date.now().toString(36).slice(-4)} ${info.project.name}`; // propios de esta corrida: libro() reutiliza por título
   const casa = await biblioteca(request, `Ordenada ${P}`, 2);
   const ramiro = await comoPerfil(page, "Ramiro");
   const libros = {};
@@ -350,14 +350,70 @@ test("ordenar un estante como está en la realidad, sin ubicar a todos", async (
   await page.waitForTimeout(700); // termina la animación de entrada
   await shot(page, info, "o04-ficha-con-lugar");
 
+  // También arrastrando los lomos en el estante dibujado (en el celular, manteniéndolo apretado)
+  await page.goto(`/estantes/${casa.idBiblioteca}`);
+  await expect.poll(titulosDeLomos).toEqual([`Rayuela ${P}`, `Pedro Páramo ${P}`, `Ficciones ${P}`, `Bestiario ${P}`]);
+  const lomo = (t) => page.getByRole("list", { name: "Lomos del estante 1" }).getByRole("button", { name: new RegExp(`^${t} ${P}`) });
+  // En el celular, que no quede debajo de la barra de navegación de abajo
+  await page.getByRole("list", { name: "Lomos del estante 1" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // Bestiario, sin lugar, va entre Rayuela y Pedro Páramo
+  const pedro = await lomo("Pedro Páramo").boundingBox();
+  await arrastrar(page, info, lomo("Bestiario"), { x: pedro.x + 3, y: pedro.y + pedro.height / 2 }, async () => {
+    await expect(page.getByText("sin lugar →")).toBeVisible();
+    // Solo lo visible: la captura de página completa cambia el tamaño de la ventana en pleno arrastre
+    await page.screenshot({ path: `${SHOTS}/${info.project.name}-o05-arrastrando.png` });
+  });
+  await expect.poll(titulosDeLomos).toEqual([`Rayuela ${P}`, `Bestiario ${P}`, `Pedro Páramo ${P}`, `Ficciones ${P}`]);
+  await expect.poll(async () => (await getLibro(request, libros.Bestiario.idLibro)).posicion).toBe(2);
+  // El lomo arrastrado no abrió su tarjeta
+  await expect(page.getByRole("dialog")).toBeHidden();
+  // Ficciones, más allá del sujetalibros (al final de la fila): queda sin lugar
+  const fila = await page.getByRole("list", { name: "Lomos del estante 1" }).boundingBox();
+  await arrastrar(page, info, lomo("Ficciones"), { x: fila.x + fila.width - 60, y: fila.y + fila.height / 2 });
+  await expect.poll(async () => (await getLibro(request, libros.Ficciones.idLibro)).posicion).toBeNull();
+  expect((await getLibro(request, libros.Rayuela.idLibro)).posicion).toBe(1);
+  expect(await titulosDeLomos()).toEqual([`Rayuela ${P}`, `Bestiario ${P}`, `Pedro Páramo ${P}`, `Ficciones ${P}`]);
+  await shot(page, info, "o06-despues-de-arrastrar");
+  // Un toque corto sigue abriendo la tarjeta del libro
+  await lomo("Pedro Páramo").click();
+  await expect(page.getByRole("dialog", { name: `Pedro Páramo ${P}` })).toBeVisible();
+  await page.keyboard.press("Escape");
+
   // Mudado a otro estante, pierde su lugar; en el de antes los demás siguen en orden
   await ok(await request.patch(`/api/libros/${libros.Rayuela.idLibro}/ubicacion`, {
     headers: { "X-Perfil-Id": String(ramiro.idUsuario) }, data: { ubicacionId: estanteN(casa, 2) },
   }));
   expect((await getLibro(request, libros.Rayuela.idLibro)).posicion).toBeNull();
   await page.goto(`/estantes/${casa.idBiblioteca}`);
-  await expect.poll(titulosDeLomos).toEqual([`Pedro Páramo ${P}`, `Ficciones ${P}`, `Bestiario ${P}`]);
+  await expect.poll(titulosDeLomos).toEqual([`Bestiario ${P}`, `Pedro Páramo ${P}`, `Ficciones ${P}`]);
 });
+
+/**
+ * Arrastra un lomo hasta un punto: con el mouse en escritorio; en el celular,
+ * con toques reales (mantener apretado, mover y soltar).
+ */
+async function arrastrar(page, info, origen, destino, antesDeSoltar) {
+  const a = await origen.boundingBox();
+  const desde = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+  const pasos = 14;
+  const punto = (i) => ({ x: desde.x + ((destino.x - desde.x) * i) / pasos, y: desde.y + ((destino.y - desde.y) * i) / pasos });
+  if (info.project.use.hasTouch) {
+    const cdp = await page.context().newCDPSession(page);
+    const toque = (type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p.x, y: p.y }] : [] });
+    await toque("touchStart", desde);
+    await page.waitForTimeout(500); // mantenerlo apretado
+    for (let i = 1; i <= pasos; i++) { await toque("touchMove", punto(i)); await page.waitForTimeout(16); }
+    await antesDeSoltar?.();
+    await toque("touchEnd");
+    await cdp.detach();
+  } else {
+    await page.mouse.move(desde.x, desde.y);
+    await page.mouse.down();
+    for (let i = 1; i <= pasos; i++) { const p = punto(i); await page.mouse.move(p.x, p.y); }
+    await antesDeSoltar?.();
+    await page.mouse.up();
+  }
+}
 
 test("ficha de un libro sin páginas: grosor neutro", async ({ page, request }, info) => {
   const contenedor = process.env.E2E_DB_CONTAINER;

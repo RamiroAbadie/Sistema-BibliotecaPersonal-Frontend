@@ -1,18 +1,20 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link as RouterLink } from "react-router-dom";
 import { Alert, Box, Button, ButtonBase, Popover, Stack, Tooltip, Typography } from "@mui/material";
 import OpenInNewIcon from "@mui/icons-material/MenuBookOutlined";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
-import { useSacarLibroMutation } from "../api/api";
+import { useOrdenarEstanteMutation, useSacarLibroMutation } from "../api/api";
+import { toApiError } from "../api/errors";
 import { useOperacion } from "../api/useOperacion";
 import { autoresTexto } from "../domain/bookForm";
 import { estaAfuera, situacionTexto } from "../domain/estado";
 import { inkFor, spineColor, spineHeight, spineWidth } from "../domain/spines";
 import { paleta } from "../domain/muebles";
-import { tieneLugar } from "../domain/ordenEstante";
+import { SEPARADOR, mismoOrden, ordenDeSecuencia, secuenciaDeFila } from "../domain/ordenEstante";
 import { selectPerfil } from "../sesion";
 import { EASE, EASE_REBOTE, asomarEnFila } from "./motion";
+import { useArrastreDeLomos } from "./useArrastreDeLomos";
 
 const ALTO = 132;
 
@@ -47,25 +49,68 @@ const grosorAcostado = (l) => Math.max(18, Math.round(22 * spineWidth(l.paginas)
  * título se lee derecho. El fondo y la tabla toman el color del mueble.
  *
  * libros llega en el orden del estante: si unos tienen lugar y otros no, un
- * separador marca dónde empiezan los que no tienen lugar.
+ * sujetalibros marca dónde empiezan los que no tienen lugar.
+ *
+ * Con ordenable, los lomos se arrastran para ponerlos en su lugar (en el
+ * celular, manteniéndolos apretados): a la izquierda del sujetalibros quedan
+ * con lugar; a la derecha, sin lugar. Se guarda al soltar. La alternativa
+ * sin arrastrar (y con teclado) es el diálogo «Ordenar».
  */
 /** deDonde: «del estante 4», «de la caja 2», «de Mesa ratona». */
-export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, colorEstante }) {
+export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, colorEstante, idUbicacion, ordenable = false }) {
   const [abierto, setAbierto] = useState(null); // { libro, anchor }
   const pal = paleta(color, colorEstante);
   const acostados = tipo === "MESA" || tipo === "PILA";
   const abrir = (l) => (anchor) => setAbierto({ libro: l, anchor });
-  const ubicados = libros.filter(tieneLugar);
-  const grupos = ubicados.length && ubicados.length < libros.length
-    ? [ubicados, libros.filter((l) => !tieneLugar(l))]
-    : [libros];
+
+  // El orden: el guardado, el que se está guardando o el que se está arrastrando
+  const [ordenar] = useOrdenarEstanteMutation();
+  const [guardando, setGuardando] = useState(null);
+  const [error, setError] = useState(null);
+  const [anuncio, setAnuncio] = useState("");
+  const guardada = useMemo(() => secuenciaDeFila(libros), [libros]);
+  // Cuando el catálogo ya trae el orden nuevo, se deja de mostrar el provisorio
+  useEffect(() => { if (guardando && mismoOrden(guardando, guardada)) setGuardando(null); }, [guardando, guardada]);
+  const porId = new Map(libros.map((l) => [l.idLibro, l]));
+
+  const soltar = async (secuencia, id) => {
+    const orden = ordenDeSecuencia(secuencia);
+    const i = orden.indexOf(id);
+    setGuardando(secuencia);
+    setError(null);
+    setAnuncio(`«${porId.get(id)?.titulo}» ${i < 0 ? "quedó sin lugar" : `${i + 1}.º ${acostados ? "desde abajo" : "desde la izquierda"}`}`);
+    try {
+      await ordenar({ idUbicacion, libros: orden }).unwrap();
+    } catch (e) {
+      setGuardando(null);
+      setError(toApiError(e));
+    }
+  };
+  const { arrastre, filaRef, separadorRef, lomo } = useArrastreDeLomos({
+    secuencia: guardando ?? guardada, acostados, habilitado: ordenable && idUbicacion != null, onSoltar: soltar,
+  });
+
+  const mostrada = arrastre?.secuencia ?? guardando ?? guardada;
+  const izq = [], der = [];
+  let lado = izq;
+  for (const t of mostrada) {
+    if (t === SEPARADOR) lado = der;
+    else if (porId.has(t)) lado.push(porId.get(t));
+  }
+  const vistos = new Set(mostrada);
+  for (const l of libros) if (!vistos.has(l.idLibro)) der.push(l); // llegó uno mientras se arrastraba
+  const conSujetalibros = Boolean(arrastre) || (izq.length > 0 && der.length > 0);
+  const grupos = conSujetalibros ? [izq, der] : [[...izq, ...der]];
+  const levantado = arrastre?.id;
   let indice = 0;
 
   return (
     <Box sx={{ position: "relative" }}>
       <Box
+        ref={filaRef}
         role="list"
         aria-label={`${acostados ? "Libros" : "Lomos"} ${deDonde}`}
+        aria-busy={Boolean(guardando)}
         sx={{
           position: "relative", display: "flex", alignItems: "flex-end", height: ALTO + 14,
           px: 1.5, pt: 1.5, overflowX: "auto", overflowY: "hidden", scrollSnapType: "x proximity",
@@ -78,6 +123,11 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
           boxShadow: acostados ? "none" : "inset 0 8px 14px -6px rgba(0,0,0,.35)",
           gap: acostados ? 1.5 : "2px",
           scrollbarWidth: "thin",
+          // al arrastrar, la fila se desliza sola y no se engancha en cada lomo
+          ...(arrastre ? { scrollSnapType: "none", cursor: "grabbing" } : {}),
+          // con el dedo, mientras se arrastra la fila no se desliza (sí sola, cerca de los bordes)
+          ...(arrastre?.tactil ? { overflowX: "hidden" } : {}),
+          ...(ordenable ? { userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" } : {}),
           // La fila es la línea de tiempo de sus lomos: asoman uno detrás de otro al entrar en pantalla
           viewTimelineName: "--fila", viewTimelineAxis: "block",
         }}
@@ -86,15 +136,21 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
           <Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center", mx: "auto", pb: 2 }}>Vacío</Typography>
         )}
         {grupos.map((grupo, gi) => [
-          gi > 0 && <SinLugar key="sin-lugar" />,
+          gi > 0 && <SinLugar key="sin-lugar" ref={separadorRef} arrastrando={Boolean(arrastre)} acostados={acostados} />,
           ...(acostados
             ? enPilas(grupo).map((pila, pi) => (
               // Cada pila es un grupo de la lista: los libros siguen siendo items, de abajo hacia arriba
               <Box key={`${gi}-${pi}`} sx={{ display: "flex", flexDirection: "column-reverse", alignItems: "flex-start", gap: "2px", flexShrink: 0, scrollSnapAlign: "start" }}>
-                {pila.map((l) => <Lomo key={l.idLibro} libro={l} indice={indice++} acostado onOpen={abrir(l)} />)}
+                {pila.map((l) => (
+                  <Lomo key={l.idLibro} libro={l} indice={indice++} acostado onOpen={abrir(l)}
+                    arrastre={ordenable ? lomo(l.idLibro) : null} levantado={levantado === l.idLibro} quieto={Boolean(arrastre)} />
+                ))}
               </Box>
             ))
-            : grupo.map((l) => <Lomo key={l.idLibro} libro={l} indice={indice++} onOpen={abrir(l)} />)),
+            : grupo.map((l) => (
+              <Lomo key={l.idLibro} libro={l} indice={indice++} onOpen={abrir(l)}
+                arrastre={ordenable ? lomo(l.idLibro) : null} levantado={levantado === l.idLibro} quieto={Boolean(arrastre)} />
+            ))),
         ])}
       </Box>
       {/* La tabla del estante (o de la mesa), con su canto al frente. En una pila, el piso. */}
@@ -105,24 +161,42 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
           : `linear-gradient(180deg, ${pal.claro} 0 3px, ${pal.marco} 3px, ${pal.oscuro})`,
         boxShadow: tipo === "PILA" ? "none" : "0 6px 10px -4px rgba(0,0,0,.35)",
       }} />
+      {error && (
+        <Alert severity={error.status === 409 ? "warning" : "error"} onClose={() => setError(null)} sx={{ mt: 1 }}>{error.message}</Alert>
+      )}
+      <Box aria-live="polite" sx={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>{anuncio}</Box>
       {abierto && <TarjetaLibro libro={abierto.libro} anchor={abierto.anchor} onClose={() => setAbierto(null)} />}
     </Box>
   );
 }
 
-/** Entre los libros ordenados y los que todavía no tienen lugar: un sujetalibros. */
-function SinLugar() {
+/**
+ * Entre los libros ordenados y los que todavía no tienen lugar: un
+ * sujetalibros. Mientras se arrastra está siempre, con su cartel: es la
+ * frontera entre ponerle lugar al libro o dejarlo sin lugar.
+ */
+function SinLugar({ ref, arrastrando, acostados }) {
   return (
-    <Tooltip title="Después de esto: libros sin lugar en el estante, por título" placement="top" disableTouchListener>
-      <Box aria-hidden sx={{ flexShrink: 0, alignSelf: "flex-end", display: "flex", alignItems: "flex-end", mx: 1, height: "45%" }}>
-        <Box sx={{ width: 4, height: "100%", borderRadius: "2px 2px 0 0", bgcolor: "text.secondary", opacity: 0.55 }} />
-        <Box sx={{ width: 14, height: 4, bgcolor: "text.secondary", opacity: 0.55 }} />
-      </Box>
-    </Tooltip>
+    <Box ref={ref} aria-hidden sx={{ position: "relative", flexShrink: 0, alignSelf: "flex-end", mx: 1, height: acostados ? "70%" : "45%" }}>
+      <Tooltip title="Después de esto: libros sin lugar en el estante, por título" placement="top" disableTouchListener disableHoverListener={arrastrando}>
+        <Box sx={{ display: "flex", alignItems: "flex-end", height: "100%" }}>
+          <Box sx={{ width: 4, height: "100%", borderRadius: "2px 2px 0 0", bgcolor: arrastrando ? "primary.main" : "text.secondary", opacity: arrastrando ? 0.9 : 0.55, transition: "background-color .2s" }} />
+          <Box sx={{ width: 14, height: 4, bgcolor: arrastrando ? "primary.main" : "text.secondary", opacity: arrastrando ? 0.9 : 0.55 }} />
+        </Box>
+      </Tooltip>
+      {arrastrando && (
+        <Typography component="span" sx={{
+          position: "absolute", bottom: "100%", left: 0, mb: 0.5, fontSize: 11, fontWeight: 700, lineHeight: 1.1, whiteSpace: "nowrap",
+          color: "primary.contrastText", bgcolor: "primary.main", px: 0.75, py: 0.25, borderRadius: 1,
+        }}>
+          sin lugar →
+        </Typography>
+      )}
+    </Box>
   );
 }
 
-function Lomo({ libro, indice, onOpen, acostado = false }) {
+function Lomo({ libro, indice, onOpen, acostado = false, arrastre = null, levantado = false, quieto = false }) {
   const perfil = useSelector(selectPerfil);
   const afuera = estaAfuera(libro);
   const tela = spineColor(libro.titulo);
@@ -132,8 +206,16 @@ function Lomo({ libro, indice, onOpen, acostado = false }) {
   const etiqueta = `${libro.titulo}, ${autoresTexto(libro)}${afuera ? `. ${situacionTexto(libro, perfil).split(" · Estante habitual")[0]}` : ""}`;
 
   return (
-    <Box role="listitem" sx={{ flexShrink: 0, scrollSnapAlign: "start", display: "flex", alignItems: "flex-end", ...asomarEnFila(indice), ...(acostado ? { ml: `${(indice * 5) % 9}px` } : {}) }}>
-      <Tooltip title={afuera ? `${libro.titulo} (afuera)` : libro.titulo} placement="top" disableTouchListener enterDelay={350}>
+    <Box
+      role="listitem" {...arrastre}
+      sx={{
+        flexShrink: 0, scrollSnapAlign: "start", display: "flex", alignItems: "flex-end", ...asomarEnFila(indice), ...(acostado ? { ml: `${(indice * 5) % 9}px` } : {}),
+        // levantado: por encima de los demás, con sombra, siguiendo al puntero (translate, ver useArrastreDeLomos)
+        ...(levantado ? { position: "relative", zIndex: 3, filter: "drop-shadow(4px 12px 8px rgba(0,0,0,.4))", "& button": { transform: acostado ? "rotate(-2deg)" : "rotate(-4deg)" } } : {}),
+        ...(arrastre ? { touchAction: "manipulation" } : {}),
+      }}
+    >
+      <Tooltip title={afuera ? `${libro.titulo} (afuera)` : libro.titulo} placement="top" disableTouchListener enterDelay={350} disableHoverListener={quieto} disableFocusListener={quieto}>
         <ButtonBase
           focusRipple
           aria-label={etiqueta}

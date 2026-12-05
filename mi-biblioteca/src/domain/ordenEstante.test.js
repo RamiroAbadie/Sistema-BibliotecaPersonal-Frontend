@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { enOrdenDelEstante, lugarEnEstante, suLugarTexto, moverA, ponerEnHueco, separarPorLugar } from "./ordenEstante";
+import {
+  SEPARADOR, enOrdenDelEstante, indiceDestino, insertarEn, lugarEnEstante, mismoOrden, moverA, ordenDeSecuencia, ponerEnHueco,
+  secuenciaDeFila, separarPorLugar, suLugarTexto,
+} from "./ordenEstante";
 import { groupByShelf } from "./location";
 
 const est = (id) => ({ idUbicacion: id });
@@ -71,5 +74,44 @@ describe("reordenar", () => {
     // a su mismo lugar (el hueco de antes o el de después): no cambia
     expect(ponerEnHueco(l, "b", 1)).toEqual(l);
     expect(ponerEnHueco(l, "b", 2)).toEqual(l);
+  });
+});
+
+describe("arrastrar lomos", () => {
+  const S = SEPARADOR;
+
+  it("la fila es: con lugar, sujetalibros, sin lugar; se guarda lo de la izquierda", () => {
+    const sec = secuenciaDeFila([rayuela, aleph, ficciones, bestiario]);
+    expect(sec).toEqual([2, 1, S, 4, 3]);
+    expect(ordenDeSecuencia(sec)).toEqual([2, 1]);
+    expect(ordenDeSecuencia([S, 4, 3])).toEqual([]);
+    expect(mismoOrden([2, 1, S, 4], [2, 1, S, 3, 4])).toBe(true);
+    expect(mismoOrden([2, 1, S], [1, 2, S])).toBe(false);
+  });
+
+  it("soltar a la izquierda del sujetalibros le da lugar; a la derecha, lo deja sin lugar", () => {
+    expect(ordenDeSecuencia(insertarEn([2, 1, S, 4, 3], 4, 1))).toEqual([2, 4, 1]);
+    expect(ordenDeSecuencia(insertarEn([2, 1, S, 4, 3], 2, 3))).toEqual([1]);
+    expect(insertarEn([S, 4, 3], 3, 0)).toEqual([3, S, 4]);
+    expect(insertarEn([1, 2], 1, 99)).toEqual([2, 1]);
+  });
+
+  it("de pie, cae según cuántos quedan a su izquierda", () => {
+    const cajas = [{ cx: 10 }, { cx: 40 }, { cx: 70, separador: true }, { cx: 100 }];
+    expect(indiceDestino(cajas, { x: 0, y: 0 }, false)).toBe(0);
+    expect(indiceDestino(cajas, { x: 50, y: 0 }, false)).toBe(2);
+    expect(indiceDestino(cajas, { x: 85, y: 0 }, false)).toBe(3);
+    expect(indiceDestino(cajas, { x: 500, y: 0 }, false)).toBe(4);
+  });
+
+  it("acostados, encima o debajo del más cercano; con el sujetalibros, a un lado u otro", () => {
+    // una pila: el 0 abajo (y grande), el 1 encima
+    const cajas = [{ cx: 50, cy: 100 }, { cx: 50, cy: 80 }, { cx: 120, cy: 110, separador: true }, { cx: 200, cy: 100 }];
+    expect(indiceDestino(cajas, { x: 50, y: 105 }, true)).toBe(0);
+    expect(indiceDestino(cajas, { x: 52, y: 95 }, true)).toBe(1);
+    expect(indiceDestino(cajas, { x: 50, y: 60 }, true)).toBe(2);
+    expect(indiceDestino(cajas, { x: 125, y: 100 }, true)).toBe(3);
+    expect(indiceDestino(cajas, { x: 115, y: 100 }, true)).toBe(2);
+    expect(indiceDestino([], { x: 0, y: 0 }, true)).toBe(0);
   });
 });

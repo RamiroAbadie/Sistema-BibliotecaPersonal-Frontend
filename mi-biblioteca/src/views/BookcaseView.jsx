@@ -103,7 +103,8 @@ export default function BookcaseView() {
             <BookcaseDiagram biblioteca={biblioteca} booksByShelf={porEstante} highlightId={activoId} onSelect={varias ? irA : undefined} size="lg" />
             <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1, textAlign: "center" }}>
               {varias && <>Tocá {t.femenino ? "una" : "un"} {t.parte} para ir a sus libros. {t.femenino ? "La" : "El"} 1 es {t.femenino ? "la" : "el"} de abajo{columna ? "" : " a la izquierda"}.<br /></>}
-              Tocá un {biblioteca.tipo === "MESA" || biblioteca.tipo === "PILA" ? "libro" : "lomo"} para ver el libro.
+              Tocá un {biblioteca.tipo === "MESA" || biblioteca.tipo === "PILA" ? "libro" : "lomo"} para ver el libro.<br />
+              Para ponerlo en su lugar, arrastralo (en el celular, mantenelo apretado y movelo).
             </Typography>
           </Box>
         </Grid>
@@ -127,7 +128,7 @@ export default function BookcaseView() {
                   </Box>
                   {/* El estante al que se llegó (desde la ficha o tocándolo en el mueble) late para ubicarlo */}
                   <Box sx={{ mb: 1.5, borderRadius: "8px 8px 4px 4px", ...(activo === s.estante ? pulso : {}) }}>
-                    <ShelfRow deDonde={deDonde(s)} libros={lista} tipo={biblioteca.tipo} color={biblioteca.color} colorEstante={s.color} />
+                    <ShelfRow deDonde={deDonde(s)} libros={lista} tipo={biblioteca.tipo} color={biblioteca.color} colorEstante={s.color} idUbicacion={s.idUbicacion} ordenable={lista.length > 1} />
                   </Box>
                   {lista.length ? (
                     <ListaPlegable
