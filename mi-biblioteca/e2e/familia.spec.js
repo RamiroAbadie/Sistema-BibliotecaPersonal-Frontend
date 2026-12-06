@@ -416,11 +416,42 @@ test("ordenar un estante como está en la realidad, sin ubicar a todos", async (
   await expect.poll(titulosDeLomos).toEqual([`Bestiario ${P}`, `Pedro Páramo ${P}`, `Ficciones ${P}`]);
 });
 
+test("ordenar una pila sin orden arrastrando un libro dentro de ella", async ({ page, request }, info) => {
+  const P = `· pila ${Date.now().toString(36).slice(-4)} ${info.project.name}`;
+  const pila = await ok(await request.post("/api/bibliotecas", { data: { nombre: `Pila ${P}`, tipo: "PILA", cantidadEstantes: 1 } }));
+  const ramiro = await comoPerfil(page, "Ramiro");
+  const ids = {};
+  for (const t of ["Abajo", "Medio", "Arriba"]) ids[t] = (await libro(request, ramiro.idUsuario, `${t} ${P}`, estanteN(pila, 1), 300)).idLibro;
+  // Sin orden todavía: se ve por título, de abajo hacia arriba (Abajo, Arriba, Medio)
+
+  await page.goto(`/estantes/${pila.idBiblioteca}`);
+  const filaPila = page.getByRole("list", { name: /^Libros de/ });
+  // Con la lista abierta la página se desliza: como en el celular de verdad, el dedo
+  // que sube no tiene que llevarse la página (si no, el libro nunca pasa a los de arriba)
+  await page.getByRole("button", { name: /Ver en lista/ }).click();
+  await filaPila.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  if (info.project.use.hasTouch) expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBeGreaterThan(0);
+  const scrollAntes = await page.evaluate(() => document.scrollingElement.scrollTop);
+  const libroDe = (t) => filaPila.getByRole("button", { name: new RegExp(`^${t} ${P}`) });
+  // Medio, que está arriba de todo, en realidad va abajo de todo: con eso la pila toma el orden que se ve
+  const abajo = await libroDe("Abajo").boundingBox();
+  await arrastrar(page, info, libroDe("Medio"), { x: abajo.x + abajo.width / 2, y: abajo.y + abajo.height + 4 }, async () => {
+    await page.screenshot({ path: `${SHOTS}/${info.project.name}-o09-arrastrando-en-pila.png` });
+  }, { temblor: true });
+  expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBe(scrollAntes);
+  await expect.poll(async () => (await getLibro(request, ids.Medio)).posicion).toBe(1);
+  expect((await getLibro(request, ids.Abajo)).posicion).toBe(2);
+  expect((await getLibro(request, ids.Arriba)).posicion).toBe(3);
+  await expect(page.getByText("Una pila · 3 libros")).toBeVisible();
+  await shot(page, info, "o10-pila-ordenada");
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
 /**
  * Arrastra un lomo hasta un punto: con el mouse en escritorio; en el celular,
  * con toques reales (mantener apretado, mover y soltar).
  */
-async function arrastrar(page, info, origen, destino, antesDeSoltar) {
+async function arrastrar(page, info, origen, destino, antesDeSoltar, { temblor = false } = {}) {
   const a = await origen.boundingBox();
   const desde = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
   const pasos = 14;
@@ -429,7 +460,9 @@ async function arrastrar(page, info, origen, destino, antesDeSoltar) {
     const cdp = await page.context().newCDPSession(page);
     const toque = (type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p.x, y: p.y }] : [] });
     await toque("touchStart", desde);
-    await page.waitForTimeout(500); // mantenerlo apretado
+    // mantenerlo apretado (un dedo de verdad tiembla un poco)
+    if (temblor) for (const dy of [2, 4, 3]) { await page.waitForTimeout(60); await toque("touchMove", { x: desde.x, y: desde.y - dy }); }
+    await page.waitForTimeout(500);
     for (let i = 1; i <= pasos; i++) { await toque("touchMove", punto(i)); await page.waitForTimeout(16); }
     await antesDeSoltar?.();
     await toque("touchEnd");

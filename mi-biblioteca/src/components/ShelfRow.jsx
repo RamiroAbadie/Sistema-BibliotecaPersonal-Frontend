@@ -13,7 +13,7 @@ import { estaAfuera, situacionTexto } from "../domain/estado";
 import { inkFor, spineColor, spineHeight, spineWidth } from "../domain/spines";
 import { paleta } from "../domain/muebles";
 import {
-  SEPARADOR, alternarEspacioAntes, esEspacio, mismoOrden, normalizarSecuencia, ordenDeSecuencia, paraGuardar, secuenciaDeFila,
+  SEPARADOR, alternarEspacioAntes, esEspacio, fijarAlSoltar, mismoOrden, normalizarSecuencia, ordenDeSecuencia, paraGuardar, secuenciaDeFila,
 } from "../domain/ordenEstante";
 import { selectPerfil } from "../sesion";
 import { EASE, EASE_REBOTE, apagadoUnRato, asomarEnFila, pulsoLargo } from "./motion";
@@ -66,7 +66,8 @@ function enTandas(grupo) {
  *
  * Con ordenable, los lomos se arrastran para ponerlos en su lugar (en el
  * celular, manteniéndolos apretados): a la izquierda del sujetalibros quedan
- * con lugar; a la derecha, sin lugar. Se guarda al soltar. La alternativa
+ * con lugar; a la derecha, sin lugar (salvo que se suelte fuera de su puesto
+ * por título: ver fijarAlSoltar). Se guarda al soltar. La alternativa
  * sin arrastrar (y con teclado) es el diálogo «Ordenar».
  *
  * Entre los que tienen lugar puede haber espacios (tandas): se ven como un
@@ -94,6 +95,7 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
   // Cuando el catálogo ya trae el orden nuevo, se deja de mostrar el provisorio
   useEffect(() => { if (guardando && mismoOrden(guardando, guardada)) setGuardando(null); }, [guardando, guardada]);
   const porId = new Map(libros.map((l) => [l.idLibro, l]));
+  const actual = guardando ?? guardada; // la secuencia que se ve cuando no se arrastra
 
   const guardar = async (secuencia, aviso) => {
     const normal = normalizarSecuencia(secuencia);
@@ -113,15 +115,17 @@ export default function ShelfRow({ deDonde, libros, tipo = "BIBLIOTECA", color, 
       guardar(secuencia, `${nombreEspacio} ${ordenDeSecuencia(secuencia).includes(id) ? "cambió de lugar" : "se quitó"}`);
       return;
     }
-    const i = paraGuardar(secuencia).libros.indexOf(id);
-    guardar(secuencia, `«${porId.get(id)?.titulo}» ${i < 0 ? "quedó sin lugar" : `${i + 1}.º ${acostados ? "desde abajo" : "desde la izquierda"}`}`);
+    // Soltado entre los sin lugar fuera de su puesto por título: ese es el orden real
+    const final = fijarAlSoltar(secuencia, id, porId, acostados);
+    if (mismoOrden(final, actual)) return; // se movió entre los sin lugar y quedó igual
+    const i = paraGuardar(final).libros.indexOf(id);
+    guardar(final, `«${porId.get(id)?.titulo}» ${i < 0 ? "quedó sin lugar" : `${i + 1}.º ${acostados ? "desde abajo" : "desde la izquierda"}`}`);
   };
   const { arrastre, filaRef, separadorRef, lomo } = useArrastreDeLomos({
     secuencia: guardando ?? guardada, acostados, habilitado: ordenable && idUbicacion != null, onSoltar: soltar,
   });
 
   // Los espacios entre tandas que se pueden poner o sacar al lado de un libro (desde su tarjeta)
-  const actual = guardando ?? guardada;
   const conLugar = ordenDeSecuencia(actual);
   const ubicados = conLugar.filter((t) => !esEspacio(t));
   const espacioAntes = (id) => esEspacio(conLugar[conLugar.indexOf(id) - 1]);

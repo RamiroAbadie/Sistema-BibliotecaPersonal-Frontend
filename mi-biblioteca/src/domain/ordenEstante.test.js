@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  SEPARADOR, alternarEspacioAntes, enOrdenDelEstante, esEspacio, indiceDestino, insertarEn, lugarEnEstante, mismoOrden, moverA,
+  SEPARADOR, alternarEspacioAntes, enOrdenDelEstante, esEspacio, fijarAlSoltar, indiceDestino, insertarEn, lugarEnEstante, mismoOrden, moverA,
   normalizarSecuencia, nuevoEspacio, ordenDeSecuencia, paraGuardar, ponerEnHueco, secuenciaDeFila, separarPorLugar, suLugarTexto,
 } from "./ordenEstante";
 import { groupByShelf } from "./location";
@@ -94,6 +94,22 @@ describe("arrastrar lomos", () => {
     expect(ordenDeSecuencia(insertarEn([2, 1, S, 4, 3], 2, 3))).toEqual([1]);
     expect(insertarEn([S, 4, 3], 3, 0)).toEqual([3, S, 4]);
     expect(insertarEn([1, 2], 1, 99)).toEqual([2, 1]);
+  });
+
+  it("soltado entre los sin lugar: lo que se ve es lo que queda", () => {
+    // Por título: Bestiario(4), El Aleph(3), Ficciones(2), Rayuela(1)
+    const porId = new Map([rayuela, ficciones, aleph, bestiario].map((l) => [l.idLibro, l]));
+    // Nada ordenado; Rayuela entre Bestiario y El Aleph: de pie, toman lugar hasta Rayuela
+    expect(fijarAlSoltar([S, 4, 1, 3, 2], 1, porId, false)).toEqual([4, 1, S, 3, 2]);
+    // Acostados (una pila sin orden): toda la pila
+    expect(fijarAlSoltar([S, 4, 1, 3, 2], 1, porId, true)).toEqual([4, 1, 3, 2, S]);
+    // En su puesto por título: sigue sin lugar
+    expect(fijarAlSoltar([2, S, 4, 1], 1, porId, false)).toEqual([2, S, 4, 1]);
+    expect(fijarAlSoltar([2, S, 4, 1], 1, porId, true)).toEqual([2, S, 4, 1]);
+    // De pie, al final de la fila: sin lugar aunque no sea su puesto por título
+    expect(fijarAlSoltar([2, S, 1, 4], 4, porId, false)).toEqual([2, S, 1, 4]);
+    // A la izquierda del sujetalibros no cambia nada
+    expect(fijarAlSoltar([1, 2, S, 4], 1, porId, true)).toEqual([1, 2, S, 4]);
   });
 
   it("de pie, cae según cuántos quedan a su izquierda", () => {

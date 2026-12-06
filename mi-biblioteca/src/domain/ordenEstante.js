@@ -175,6 +175,26 @@ export const mismoOrden = (a, b) => {
   return iguales(x.libros, y.libros) && iguales(x.espacios, y.espacios);
 };
 
+/**
+ * Al soltar un libro entre los sin lugar: lo que se ve es lo que queda.
+ *  - Si quedó en su puesto por título (o, de pie, al final de la fila), queda
+ *    sin lugar: así se le saca el lugar a uno arrastrándolo.
+ *  - Si no, ese orden es el real: de pie, toman lugar los sin lugar hasta él
+ *    (se ordena de izquierda a derecha); acostados, todos los de la pila (una
+ *    pila sin orden se ordena moviendo un libro dentro de ella).
+ * porId: Map idLibro → libro (para los títulos).
+ */
+export function fijarAlSoltar(secuencia, id, porId, acostados) {
+  const s = secuencia.indexOf(SEPARADOR);
+  if (s < 0 || secuencia.indexOf(id) < s) return secuencia;
+  const der = secuencia.slice(s + 1).filter((t) => !esEspacio(t));
+  const k = der.indexOf(id);
+  const porTitulo = [...der].sort((a, b) => compareText(porId.get(a)?.titulo, porId.get(b)?.titulo) || a - b);
+  if (porTitulo.every((t, j) => t === der[j]) || (!acostados && k === der.length - 1)) return secuencia;
+  const hasta = acostados ? der.length : k + 1;
+  return [...secuencia.slice(0, s), ...der.slice(0, hasta), SEPARADOR, ...der.slice(hasta)];
+}
+
 /** El elemento llevado al índice dado entre los demás. */
 export function insertarEn(secuencia, id, indice) {
   const resto = secuencia.filter((x) => x !== id);

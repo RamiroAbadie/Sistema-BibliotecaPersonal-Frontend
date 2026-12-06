@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SEPARADOR, esEspacio, indiceDestino, insertarEn, mismoOrden } from "../domain/ordenEstante";
+import { SEPARADOR, esEspacio, indiceDestino, insertarEn } from "../domain/ordenEstante";
 
 /** En pantalla táctil, cuánto hay que mantener apretado un lomo para levantarlo. */
 export const ESPERA_TACTIL = 320;
@@ -19,7 +19,7 @@ const BORDE = 48;
  * Mientras se arrastra, el lomo sigue al puntero y los demás se corren para
  * hacerle lugar. La fila se desliza sola cerca de los bordes.
  *
- * secuencia: la de la fila (secuenciaDeFila). Al soltar, si cambió el orden,
+ * secuencia: la de la fila (secuenciaDeFila). Al soltar, si se movió algo,
  * onSoltar(secuenciaNueva, id) (id: el libro o el espacio arrastrado). Devuelve { arrastre, filaRef,
  * separadorRef, lomo(id) }: lomo(id) son las props del contenedor de cada lomo.
  */
@@ -171,7 +171,9 @@ function crearGesto({ filaRef, separadorRef, elementos, props, setArrastre }) {
     const resultado = actual;
     actual = null;
     setArrastre(null);
-    if (guardar && resultado && !mismoOrden(resultado.secuencia, fin.inicial)) props.current.onSoltar(resultado.secuencia, fin.id);
+    // Si se movió algo (aunque sea entre los sin lugar: quien lo recibe decide si cambia el orden)
+    const movido = resultado && resultado.secuencia.some((t, i) => t !== fin.inicial[i]);
+    if (guardar && movido) props.current.onSoltar(resultado.secuencia, fin.id);
   }
 
   return {
