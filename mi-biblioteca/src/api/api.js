@@ -64,13 +64,23 @@ export const api = createApi({
       query: (id) => ({ url: `/api/libros/analisis-foto/${id}`, method: "DELETE" }),
       invalidatesTags: ["AnalisisFoto"],
     }),
+    // Fotos de la cola que no se pudieron analizar: el servidor ya las tiene, no se vuelven a subir
+    reintentarFallido: b.mutation({
+      query: (id) => ({ url: `/api/libros/analisis-foto/fallidos/${id}/reintentar`, method: "POST" }),
+      invalidatesTags: ["AnalisisFoto"],
+    }),
+    descartarFallido: b.mutation({
+      query: (id) => ({ url: `/api/libros/analisis-foto/fallidos/${id}`, method: "DELETE" }),
+      invalidatesTags: ["AnalisisFoto"],
+    }),
 
     // Las mutaciones invalidan también cuando fallan (RTK Query lo hace con
     // los errores del servidor): ante un 409 se vuelve a pedir el estado real.
     // Guardar un libro puede crear autores/editoriales/géneros/países nuevos
+    // Si viene de una foto, ese análisis deja de estar pendiente en la cola
     crearLibro: b.mutation({
       query: (body) => ({ url: "/api/libros", method: "POST", body }),
-      invalidatesTags: [...FISICO, ...CATALOGOS],
+      invalidatesTags: [...FISICO, ...CATALOGOS, "AnalisisFoto"],
     }),
     actualizarLibro: b.mutation({
       query: ({ id, body }) => ({ url: `/api/libros/${id}`, method: "PUT", body }),
@@ -204,6 +214,7 @@ export const {
   useGetPerfilesQuery, useGetLibrosQuery, useGetBibliotecasQuery, useGetAutoresQuery, useGetEditorialesQuery,
   useGetGenerosQuery, useGetPaisesQuery, useGetConfigQuery, useGetEventosLibroQuery, useGetActividadQuery, useGetEstadisticasQuery,
   useGetAnalisisRecientesQuery, useLazyRetomarAnalisisQuery, useBorrarAnalisisMutation,
+  useReintentarFallidoMutation, useDescartarFallidoMutation,
   useCrearLibroMutation, useActualizarLibroMutation, useMoverLibroMutation, useSacarLibroMutation,
   useDevolverLibroMutation, useBorrarLibroMutation, useMarcarLeidoMutation, useDesmarcarLeidoMutation,
   useGetComentariosQuery, useCrearComentarioMutation, useEditarComentarioMutation, useBorrarComentarioMutation,

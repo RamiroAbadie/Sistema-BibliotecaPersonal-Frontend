@@ -220,7 +220,8 @@ export function validate(form) {
 
 // ── Payload para POST/PUT /api/libros ────────────────────────────────────────
 
-export function toPayload(form, clientRequestId) {
+/** {@code analisisFotoId}: solo en el alta, el análisis de foto del que salió el libro (deja de estar pendiente). */
+export function toPayload(form, clientRequestId, analisisFotoId = null) {
   const relation = (entity) =>
     form[entity].map((item) => {
       const cfg = ENTITIES[entity];
@@ -243,6 +244,7 @@ export function toPayload(form, clientRequestId) {
     generos: relation("generos"),
     editoriales: relation("editoriales"),
     ...(clientRequestId ? { clientRequestId } : {}),
+    ...(analisisFotoId != null ? { analisisFotoId } : {}),
   };
 }
 

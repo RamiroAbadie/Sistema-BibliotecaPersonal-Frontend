@@ -23,9 +23,10 @@ El código está en [`mi-biblioteca/`](mi-biblioteca). El backend y el `docker-c
   - **La hoja para imprimir** se va juntando de a un libro, con «Los que no tienen etiqueta» o con todos los de una biblioteca, desde cualquier dispositivo, y se imprime de una vez: 36, 25 o 16 por hoja A4 según el tamaño (QR de 2,4, 3 o 3,8 cm). Imprimir en **tamaño real (100 %)**. «Ya las imprimí» las marca y vacía la hoja.
   - **Primero, que se lea**: corrección de errores máxima (H), el logo en un hueco central chico que no tapa ningún patrón del QR (si no entra, va sin logo), tinta oscura sobre blanco, margen blanco de 4 módulos y una dirección corta (`/l/12`). Los tests leen los QR con un decodificador real: con el logo encima, con un rayón y tal como salen en la impresión.
 - **Agregar libro**, desde una foto o a mano, en el mismo flujo:
-  1. «Sacar foto» (abre la cámara del celular) o «Elegir una imagen» → vista previa → **Analizar foto**.
+  1. «Sacar foto» (abre la cámara del celular) o «Elegir imágenes» → vista previa → **Analizar foto**.
   2. Se abre el mismo formulario del alta manual, precargado. Todo es editable. Si la foto dice un nombre parecido a uno que ya existe (o hay dos iguales), se elige cuál es o se marca como nuevo. Los autores o editoriales nuevos piden sus datos ahí mismo.
   3. Se elige la biblioteca y el estante (hay un atajo «Igual que el anterior» para cargar un estante entero) → **Guardar libro**.
+  - **Varios libros seguidos**: elegí varias imágenes a la vez, o después de cada foto tocá **Analizar y sacar otra**. Las fotos se suben a la cola del servidor, que las analiza varias a la vez (cada una con la misma calidad que una foto sola). Van apareciendo en «Fotos analizadas recientemente»: primero las que faltan revisar, en el orden en que se subieron. Al guardar una, si quedan otras, la app vuelve a la lista para seguir con la próxima. Las ya cargadas quedan aparte, y las que no se pudieron analizar se reintentan sin volver a subirlas.
   - Analizar o cancelar **no guarda nada**. Si algo falla, lo escrito se mantiene y se explica cómo seguir. El borrador sobrevive a una recarga de la página.
   - **Cargar manualmente** funciona aunque no haya internet (solo hace falta la red de la casa).
 

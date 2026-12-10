@@ -46,6 +46,9 @@ let respuestaAnalisis;
 let analisisPedidos; // [{ forzar }] por cada POST de análisis
 let borrados;
 let perfilesEnviados; // header X-Perfil-Id de cada alta
+let encoladas; // nombre de archivo de cada foto sumada a la cola
+let respuestaCola;
+let reintentos;
 
 function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -56,6 +59,9 @@ beforeEach(() => {
   analisisPedidos = [];
   borrados = [];
   perfilesEnviados = [];
+  encoladas = [];
+  reintentos = [];
+  respuestaCola = () => json(202, { estado: "EN_COLA", analisisId: null });
   CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 0, analisis: [] };
   respuestaGuardado = () => json(201, { idLibro: 99, titulo: "Cien años de soledad", autores: [], editoriales: [], generos: [], ubicacion: { idUbicacion: 112, estante: 2, idBiblioteca: 1, biblioteca: "Ramiro #1" } });
   respuestaAnalisis = () => json(200, BORRADOR);
@@ -75,6 +81,14 @@ beforeEach(() => {
       return Promise.race([respuestaAnalisis(), new Promise((_, rej) => {
         signal.addEventListener("abort", () => rej(new DOMException("Cancelado", "AbortError")));
       })]);
+    }
+    if (req.method === "POST" && path === "/api/libros/analisis-foto/cola") {
+      encoladas.push(init.body.get("foto").name);
+      return respuestaCola(encoladas.length);
+    }
+    if (req.method === "POST" && path.startsWith("/api/libros/analisis-foto/fallidos/")) {
+      reintentos.push(path);
+      return json(202, { estado: "EN_COLA", analisisId: null });
     }
     if (req.method === "GET" && path === "/api/libros/analisis-foto/3") return json(200, { ...BORRADOR, analisisId: 3, reutilizado: true });
     if (req.method === "GET" && path === "/api/libros/analisis-foto/3/foto") {
@@ -123,7 +137,7 @@ describe("Alta desde foto", () => {
     const user = userEvent.setup();
     renderApp();
 
-    const elegir = await screen.findByRole("button", { name: "Elegir una imagen" });
+    const elegir = await screen.findByRole("button", { name: "Elegir imágenes" });
     await waitFor(() => expect(elegir).toBeEnabled());
     await user.upload(screen.getByTestId("input-galeria"), foto());
     expect(screen.getByRole("img", { name: /Vista previa/ })).toBeInTheDocument();
@@ -182,7 +196,7 @@ describe("Alta desde foto", () => {
     });
     const user = userEvent.setup();
     renderApp();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
     await user.upload(screen.getByTestId("input-galeria"), foto());
     await user.click(screen.getByRole("button", { name: "Analizar foto" }));
     await screen.findByText("Revisá lo que leímos de la foto");
@@ -202,7 +216,7 @@ describe("Alta desde foto", () => {
     });
     const user = userEvent.setup();
     renderApp();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
     await user.upload(screen.getByTestId("input-galeria"), foto());
     await user.click(screen.getByRole("button", { name: "Analizar foto" }));
     await screen.findByText("Revisá lo que leímos de la foto");
@@ -222,7 +236,7 @@ describe("Alta desde foto", () => {
     respuestaAnalisis = () => json(200, { ...BORRADOR, autores: [], sinAutor: false });
     const user = userEvent.setup();
     renderApp();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
     await user.upload(screen.getByTestId("input-galeria"), foto());
     await user.click(screen.getByRole("button", { name: "Analizar foto" }));
     await screen.findByText("Revisá lo que leímos de la foto");
@@ -237,7 +251,7 @@ describe("Alta desde foto", () => {
     respuestaAnalisis = () => json(503, { status: 503, code: "IA_SIN_CONEXION", message: "El servidor no pudo conectarse con OpenAI." });
     const user = userEvent.setup();
     renderApp();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
     await user.upload(screen.getByTestId("input-galeria"), foto());
     await user.click(screen.getByRole("button", { name: "Analizar foto" }));
 
@@ -358,7 +372,7 @@ describe("Historial de fotos analizadas", () => {
     globalThis.createImageBitmap = vi.fn(async () => { throw new Error("sin decodificador"); });
     const user = userEvent.setup();
     renderApp();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir una imagen" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
     await user.upload(screen.getByTestId("input-galeria"), foto());
     await user.click(screen.getByRole("button", { name: "Analizar foto" }));
     expect(await screen.findByText(/igual termina y queda en/)).toBeInTheDocument();
@@ -371,6 +385,109 @@ describe("Historial de fotos analizadas", () => {
     expect(analisisPedidos).toEqual([{ forzar: false }, { forzar: false }]);
     expect(globalThis.createImageBitmap).toHaveBeenCalledTimes(1); // se preparó una sola vez
     delete globalThis.createImageBitmap;
+  });
+});
+
+describe("Varias fotos: cola de análisis", () => {
+  const fotoN = (n) => new File([new Uint8Array([0xff, 0xd8, 0xff, n])], `tapa-${n}.jpg`, { type: "image/jpeg" });
+  const pendiente = (id, titulo) => ({ id, titulo, autores: ["Autora"], sinAutor: false, fecha: new Date().toISOString(), libroId: null });
+
+  it("elegir varias imágenes las sube en orden a la cola sin esperar a la IA y avisa qué pasó con cada una", async () => {
+    respuestaCola = (n) => n === 2 ? json(202, { estado: "YA_ANALIZADA", analisisId: 9 })
+      : n === 3 ? json(422, { status: 422, code: "FOTO_FORMATO_INVALIDO", message: "El archivo no es una imagen válida." })
+      : json(202, { estado: "EN_COLA", analisisId: null });
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
+    expect(screen.getByTestId("input-galeria")).toHaveAttribute("multiple");
+
+    CATALOGOS["/api/libros/analisis-foto"] = { enCurso: 2, analisis: [], fallidos: [] };
+    await user.upload(screen.getByTestId("input-galeria"), [fotoN(1), fotoN(2), fotoN(3), fotoN(4)]);
+
+    const resumen = await screen.findByText(/2 fotos se están analizando/);
+    expect(encoladas).toEqual(["tapa-1.jpg", "tapa-2.jpg", "tapa-3.jpg", "tapa-4.jpg"]);
+    expect(analisisPedidos).toHaveLength(0); // no se espera ningún análisis acá
+    expect(resumen.closest("[role=status]")).toHaveTextContent("1 foto ya estaba analizada");
+    expect(resumen.closest("[role=status]")).toHaveTextContent("tapa-3.jpg: El archivo no es una imagen válida.");
+    // La lista muestra lo que sigue en el servidor
+    expect(await screen.findByText(/Analizando 2 fotos/)).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Vista previa/ })).not.toBeInTheDocument();
+  });
+
+  it("con la cola llena se avisa cuántas quedaron sin subir", async () => {
+    respuestaCola = (n) => n >= 2
+      ? json(429, { status: 429, code: "COLA_LLENA", message: "Ya hay 50 fotos analizándose. Esperá a que terminen algunas y subí el resto." })
+      : json(202, { estado: "EN_COLA", analisisId: null });
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
+    await user.upload(screen.getByTestId("input-galeria"), [fotoN(1), fotoN(2), fotoN(3)]);
+    expect(await screen.findByText(/Quedaron 2 sin subir/)).toBeInTheDocument();
+    expect(encoladas).toHaveLength(2); // no sigue intentando después de la cola llena
+  });
+
+  it("«Analizar y sacar otra» manda la foto a la cola y vuelve al inicio", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Elegir imágenes" })).toBeEnabled());
+    await user.upload(screen.getByTestId("input-camara"), fotoN(1));
+    await user.click(screen.getByRole("button", { name: "Analizar y sacar otra" }));
+
+    expect(await screen.findByText(/Foto enviada a analizar. Sacá la próxima/)).toBeInTheDocument();
+    expect(encoladas).toEqual(["tapa-1.jpg"]);
+    expect(analisisPedidos).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Sacar foto" })).toBeInTheDocument();
+  });
+
+  it("al guardar un libro de la cola queda marcado y se vuelve a la lista para seguir con el próximo", async () => {
+    CATALOGOS["/api/libros/analisis-foto"] = {
+      enCurso: 0,
+      analisis: [pendiente(3, "Cien anios de soledad"), pendiente(4, "Rayuela"),
+        { ...pendiente(5, "Bernini"), libroId: 77 }],
+      fallidos: [],
+    };
+    const user = userEvent.setup();
+    renderApp();
+    // Los pendientes primero; los ya cargados aparte
+    const porRevisar = await screen.findByRole("list", { name: "Por revisar" });
+    expect(within(porRevisar).getAllByRole("button", { name: /^(Cien|Rayuela)/ })).toHaveLength(2);
+    const yaCargados = screen.getByRole("list", { name: "Ya cargados" });
+    expect(within(yaCargados).getByRole("button", { name: /^Bernini/ })).toHaveTextContent("Ya cargado");
+
+    const item = within(porRevisar).getByRole("button", { name: /^Cien anios de soledad/ });
+    await waitFor(() => expect(item).toBeEnabled());
+    await user.click(item);
+    await screen.findByText("Revisá lo que leímos de la foto");
+    await user.click(screen.getByRole("radio", { name: /Sudamericana Juvenil/ }));
+    await user.click(screen.getByRole("radio", { name: "Femenino" }));
+    await user.type(screen.getByRole("combobox", { name: "País" }), "Uruguay");
+    await elegirUbicacion(user);
+    await user.click(screen.getByRole("button", { name: "Guardar libro" }));
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].analisisFotoId).toBe(3);
+    expect(await screen.findByText("«Cien años de soledad» guardado. Queda 1 foto por revisar.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver el libro" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Fotos analizadas recientemente" })).toBeInTheDocument();
+  });
+
+  it("una foto que no se pudo analizar se reintenta o se descarta sin volver a subirla", async () => {
+    CATALOGOS["/api/libros/analisis-foto"] = {
+      enCurso: 0, analisis: [],
+      fallidos: [{ id: "abc", code: "FOTO_SIN_LIBRO", message: "No encontramos un libro en la foto.", fecha: new Date().toISOString() }],
+    };
+    const user = userEvent.setup();
+    renderApp();
+    const fallidas = await screen.findByRole("list", { name: "Fotos que no se pudieron analizar" });
+    expect(fallidas).toHaveTextContent("No se pudo analizar");
+    expect(fallidas).toHaveTextContent("No encontramos un libro en la foto.");
+
+    await user.click(within(fallidas).getByRole("button", { name: "Reintentar el análisis de esta foto" }));
+    await waitFor(() => expect(reintentos).toEqual(["/api/libros/analisis-foto/fallidos/abc/reintentar"]));
+    expect(encoladas).toHaveLength(0);
+
+    await user.click(within(fallidas).getByRole("button", { name: "Descartar esta foto" }));
+    await waitFor(() => expect(borrados).toEqual(["/api/libros/analisis-foto/fallidos/abc"]));
   });
 });
 

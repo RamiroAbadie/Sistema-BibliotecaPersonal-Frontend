@@ -36,6 +36,9 @@ const base = () => import.meta.env.VITE_API_BASE_URL ?? "";
 /** URL de la foto de un análisis del historial. */
 export const urlFotoAnalisis = (id) => `${base()}/api/libros/analisis-foto/${id}/foto`;
 
+/** URL de una foto de la cola cuyo análisis falló. */
+export const urlFotoFallida = (id) => `${base()}/api/libros/analisis-foto/fallidos/${id}/foto`;
+
 /** Trae una foto del historial como archivo (para volver a analizarla). */
 export async function descargarFoto(url) {
   let res;
@@ -55,11 +58,24 @@ export async function descargarFoto(url) {
  * no vuelve a llamar a la IA (reutilizado: true), salvo con forzar.
  */
 export async function analizarFoto(file, { signal, forzar = false } = {}) {
+  return subir(`/api/libros/analisis-foto${forzar ? "?forzar=true" : ""}`, file, signal);
+}
+
+/**
+ * Suma la foto a la cola del servidor y vuelve enseguida, sin esperar a la IA:
+ * { estado: "EN_COLA" | "EN_CURSO" | "YA_ANALIZADA", analisisId }. El análisis
+ * sigue en el servidor aunque se cierre la pestaña y aparece en el historial.
+ */
+export async function encolarFoto(file) {
+  return subir("/api/libros/analisis-foto/cola", file);
+}
+
+async function subir(ruta, file, signal) {
   const body = new FormData();
   body.append("foto", file, file.name || "foto.jpg");
   let res;
   try {
-    res = await fetch(`${base()}/api/libros/analisis-foto${forzar ? "?forzar=true" : ""}`, { method: "POST", body, signal });
+    res = await fetch(`${base()}${ruta}`, { method: "POST", body, signal });
   } catch (e) {
     throw toApiError(e);
   }
